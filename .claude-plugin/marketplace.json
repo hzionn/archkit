@@ -1,0 +1,13 @@
+{
+  "name": "archkit",
+  "owner": {
+    "name": "hzionn"
+  },
+  "plugins": [
+    {
+      "name": "archkit",
+      "source": "./",
+      "description": "解決方案架構師的隨身工具：開會前後的整理、專案現況、產品事實查證，加上登記表檢查與保密守門。"
+    }
+  ]
+}

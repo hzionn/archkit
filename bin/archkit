@@ -1,0 +1,3 @@
+#!/bin/sh
+# plugin 啟用時 bin/ 會在 Bash 工具的 PATH 上，所以 skill 裡可以直接打 archkit。
+exec python3 -B "$(cd "$(dirname "$0")/.." && pwd)/scripts/archkit.py" "$@"

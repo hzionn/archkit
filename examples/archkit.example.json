@@ -1,0 +1,48 @@
+{
+  "state_file": "README.md",
+  "meetings_dir": "meetings",
+  "registers": {
+    "D": {
+      "path": "tracking/decisions.tsv",
+      "id": "D\\d{3}",
+      "title": "decision",
+      "date": "date"
+    },
+    "Q": {
+      "path": "tracking/questions.tsv",
+      "id": "Q\\d{3}",
+      "title": "question",
+      "to": "to",
+      "owner": "owner",
+      "due": "need_by",
+      "status": "status",
+      "unasked": ["new"],
+      "closed": ["answered", "dropped"]
+    },
+    "AI": {
+      "path": "tracking/actions.tsv",
+      "id": "AI-\\d{3}",
+      "title": "action",
+      "owner": "owner",
+      "due": "due",
+      "status": "status",
+      "closed": ["done", "dropped"]
+    },
+    "KD": {
+      "path": "tracking/key-decisions.md",
+      "id": "KD-\\d{2}",
+      "heading": "### ",
+      "status": "狀態",
+      "closed": ["已定案", "取消"]
+    }
+  },
+  "links": [
+    {"from": "Q", "col": "blocks", "to": "KD", "field": "關聯"}
+  ],
+  "scan": ["**/*.md", "**/*.tsv"],
+  "ignore": ["archived/*", ".git/*"],
+  "ignore_refs": ["D365"],
+  "confidential_terms": ["Example Bank", "範例銀行", "專案代號"],
+  "external_tools": ["WebSearch", "WebFetch", "docs_search", "docs_fetch", "code_sample_search", "search_documentation", "read_documentation"],
+  "readonly": ["inbound/*", "archived/*", "diagrams/baselines/*"]
+}

@@ -1,0 +1,17 @@
+{
+  "description": "archkit 守門：對外查詢不帶保密詞；唯讀範圍裡已存在的檔案不改。專案沒有 archkit.json 就什麼都不做。",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Write|Edit|MultiEdit|NotebookEdit|WebSearch|WebFetch|mcp__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -B \"${CLAUDE_PLUGIN_ROOT}/scripts/archkit.py\" guard",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
