@@ -71,6 +71,7 @@ class DocumentTest(unittest.TestCase):
             r = subprocess.run(
                 [sys.executable, "-B", str(SCRIPT), "brief"],
                 cwd=d,
+                stdin=subprocess.DEVNULL,  # 不繼承外面的 stdin，外面是開著的管線時會卡住
                 capture_output=True,
                 text=True,
                 env={"PATH": "/usr/bin:/bin"},

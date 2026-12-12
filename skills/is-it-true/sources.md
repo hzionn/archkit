@@ -1,4 +1,4 @@
-# 原廠的官方來源
+# 原廠與標準的官方來源
 
 下列內容於 2026-12-12 逐一開啟確認過。網址與工具會變；對不上時到同一個網域找新的位置，並更新這張表。
 
@@ -51,6 +51,28 @@
 `cloud.google.com/docs` 與 `cloud.google.com/architecture` 會轉到 `docs.cloud.google.com`，兩個都是 Google 自己的網域。
 
 **推出階段：** Preview、General Availability、Deprecated；另有舊制的 Early access、alpha、beta。定義頁的內容要用瀏覽器開才看得到，一般的網頁擷取工具讀不到；這次只確認了階段名稱，各階段的定義沒有逐條讀。
+
+## 不屬於任何廠商的：通訊協定與標準
+
+HTTP、快取、TLS、DNS 這類主張的依據是標準文件。CDN、WAF、負載平衡的案子最常用到。沒有查詢工具，直接開網頁。
+
+| 用途 | 網址 |
+| --- | --- |
+| RFC 本文 | https://www.rfc-editor.org/ |
+| 某一份 RFC 的狀態、被哪一份取代、勘誤 | `https://www.rfc-editor.org/info/rfc<編號>` |
+| RFC 各種狀態的定義 | https://www.ietf.org/process/rfcs/ |
+| HTTP 現行的規格有哪幾份 | https://httpwg.org/specs/ |
+| 協定參數登記表：HTTP 表頭與狀態碼、快取指示、TLS 參數、DNS 紀錄類型 | https://www.iana.org/protocols |
+| 瀏覽器端的行為：Server-Sent Events、WebSocket API、fetch | https://html.spec.whatwg.org/ |
+| 公開信任的 TLS 憑證怎麼簽發與驗證 | https://cabforum.org/working-groups/server/baseline-requirements/documents/ |
+| 網站常見弱點的分類 | https://owasp.org/projects/top-ten |
+| API 常見弱點的分類 | https://owasp.org/projects/api-security-project |
+
+**狀態：** 標準軌的 RFC 是 Proposed Standard 或 Internet Standard（Draft Standard 是舊制，新的不再用）；另有 Best Current Practice、Informational、Experimental、Historic。狀態會變，RFC 也會被新的一份取代，引用前開它的 info 頁看一次。事實登記表的 `maturity` 欄填這個狀態。Internet-Draft 沒有正式地位，IETF 自己的說明寫明不該在正式文件裡引用。
+
+**標準只回答協定怎麼規定。** 「這家產品有沒有照做」是另一句主張，依據是那家的文件；行為類的（快取、逾時、緩衝、重試）還要實測。規格裡寫 MAY、SHOULD 的地方，各家做法本來就可以不同。
+
+OWASP 的兩份清單是弱點的分類法，拿來對齊用詞與範圍，不能當成某個產品擋得住什麼的依據。
 
 ## 區域可用性怎麼查
 

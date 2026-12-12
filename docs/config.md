@@ -193,7 +193,7 @@ archkit 不內建這些工具，只記這個專案用哪一個。臨時的簡單
 | `default_status` | | `archkit add` 未指定狀態時自動填入的預設值 |
 | `remind` | | 設為 `true` 時，該登記表作為專案備忘：尚未失效的項目每次開 session 都會列出；過了 `due` 日期時，`lint` 會提醒確認還算不算數（沒填日期不提醒） |
 
-事實登記表的欄：`id`、`claim`（主張）、`verdict`（判定）、`source`（官方 URL）、`maturity`（GA 或 Preview）、`checked`（查證日期）、`tested`（有沒有實測）、`used_in`（用在哪份文件）、`note`。
+事實登記表的欄：`id`、`claim`（主張）、`verdict`（判定）、`source`（官方 URL）、`maturity`（GA 或 Preview；協定標準填 RFC 的狀態）、`checked`（查證日期）、`tested`（有沒有實測）、`used_in`（用在哪份文件）、`note`。
 
 Markdown 登記表的欄位寫成清單：
 

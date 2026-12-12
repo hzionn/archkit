@@ -1,5 +1,15 @@
 # 改了什麼
 
+## 0.4.3
+
+把對外這一段的網路收進來：CDN、入口防護、出狀況時的排查。不綁任何一家廠商。
+
+- 新增三份 playbook：`cdn-delivery`（掛上 CDN：網域與 DNS、憑證、回源、快取、切換與退回）、`edge-security`（WAF、DDoS、bot、API 防護：觀察期、誤擋、白名單前移）、`cdn-incident`（CDN 後面的服務出狀況：重現、分層、留證據、報修單）。地端與雲端的私有連線仍是 `hybrid-network`。
+- `skills/is-it-true/sources.md` 多一節「不屬於任何廠商的」：RFC、IANA 登記表、WHATWG、CA/Browser Forum、OWASP 的入口，以及 RFC 狀態怎麼看。
+- `is-it-true` 與 `fact-checker`：主張講的是通訊協定本身時，依據是標準文件；「協定這樣規定」與「這家產品這樣做」拆成兩句各自查。事實登記表的 `maturity` 欄，協定標準填 RFC 的狀態。
+- `playbook` skill 的觸發情境加上 CDN、WAF 與 CDN 出狀況。
+- 修測試：`brief` 在專案外靜默的那一條不再繼承外面的 stdin；外面是開著的管線時整輪測試會卡住。
+
 ## 0.4.2
 
 重寫 `archkit extract`，抽出來的內容要跟打開檔案看到的一致：

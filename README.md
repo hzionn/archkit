@@ -4,7 +4,7 @@
 
 核心不分雲端廠商、不分產業，也不假設案子只有甲乙雙方。特定類型案子的經驗收在 playbook，需要時才掛上去。
 
-目前是 0.4.2。
+目前是 0.4.3。
 
 ## 裡面有什麼
 
@@ -150,7 +150,7 @@ archkit 預設六份登記表。名稱、路徑、欄位都可以在設定裡改
 
 核心不綁任何雲端或產業；特定類型案子的實戰經驗抽出來寫成 playbook。一份 playbook 就是一張檢查清單：該先問的事、常見的設計取捨、容易踩的坑。裡面只放問題與判斷，不放會過期的產品事實。
 
-plugin 內建五份：
+plugin 內建八份：
 
 | 名稱 | 適用什麼案子 |
 | --- | --- |
@@ -159,8 +159,13 @@ plugin 內建五份：
 | `data-platform` | 資料平台、數據分析與報表 |
 | `hybrid-network` | 地端與雲端互通、私有連線 |
 | `genai-app` | 生成式 AI 應用：問答、RAG、agent |
+| `cdn-delivery` | 網站、API 或檔案下載要掛上 CDN：網域與 DNS、憑證、回源、快取、切換 |
+| `edge-security` | 對外服務前面加 WAF、DDoS、bot 或 API 防護 |
+| `cdn-incident` | CDN 後面的服務出狀況，要排查或報修 |
 
-這五份是從實戰整理出來的起點，會隨後續案子持續修訂。
+這八份是從實戰整理出來的起點，會隨後續案子持續修訂。
+
+playbook 可以疊著掛：金融業的網站要上 CDN 與 WAF，就是 `regulated-industry`、`cdn-delivery`、`edge-security` 三份；經銷別家的 CDN 再加 `multi-party`。`cdn-incident` 是維運用的，不在專案資料夾裡也能直接 `archkit playbooks cdn-incident` 拿來當檢查清單。
 
 自己的 playbook 可以放在專案的 `playbooks/` 或公司內部位置，再於 `archkit.json` 的 `playbooks` 欄位用路徑掛上，格式比照內建的任何一份即可。
 
@@ -173,11 +178,12 @@ archkit 不內建外部工具；`/archkit:setup` 會偵測當前 session 已接�
 | 查 Azure 與 Microsoft 官方文件 | Microsoft Learn MCP Server | 端點 `https://learn.microsoft.com/api/mcp` |
 | 查 AWS 官方文件與區域可用性 | AWS MCP Server | |
 | 查 Google Cloud 官方文件 | Developer Knowledge MCP Server | 需要 API key 或登入；沒接就直接開文件網頁 |
+| 查通訊協定與標準（HTTP、快取、TLS、DNS） | RFC Editor、IANA 登記表 | 沒有查詢工具，直接開網頁 |
 | 臨時的簡單圖或關係，看完就不用了 | Mermaid | 直接畫在對話裡，不用另外接工具 |
 | 要留存當筆記的草圖 | Excalidraw | |
 | 完整的架構圖，要匯出或附進文件 | next-ai-drawio MCP（draw.io） | |
 
-各家官方文件來源的細節見 [skills/is-it-true/sources.md](skills/is-it-true/sources.md)。
+各家官方文件來源與標準文件的入口見 [skills/is-it-true/sources.md](skills/is-it-true/sources.md)。
 
 ## 幾個原則
 
@@ -224,4 +230,4 @@ git config core.hooksPath .githooks
 
 ## 之後可能加的
 
-等第二次實際用到再做：架構版本快照、Markdown 轉 docx、WBS 與人天估算、架構圖元件庫、變更申請單；進入建置期之後則是測試證據、驗收與交接。公司專屬的範本與文件慣例不放進這個 repo。
+等第二次實際用到再做：架構版本快照、Markdown 轉 docx、WBS 與人天估算、架構圖元件庫、變更申請單；進入建置期之後則是測試證據、驗收與交接。網路這一塊只遇過一次、還沒收成 playbook 的：長連線與串流回應過 CDN 或代理（逾時種類、緩衝、重試）、DNS 代管搬遷、多家 CDN 之間的切換演練；事故排查若要有自己的時間軸與證據登記，也等第二次用到再做。公司專屬的範本與文件慣例不放進這個 repo。
