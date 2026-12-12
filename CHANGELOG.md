@@ -8,6 +8,7 @@
 - `tools.diagram`、`tools.sketch` 可以填 `mermaid`，沒接畫圖工具的專案也能畫。
 - `archkit outbound` 會讀 Mermaid 原始檔（`.mmd`、`.mermaid`）。
 - marketplace 補上 description。
+- 授權定為 MIT：加上 `LICENSE`，`plugin.json` 填 `license`。
 - skill、agent、playbook、README 與設定說明的用字整理過一輪，行為不變。
 
 ## 0.3.1
