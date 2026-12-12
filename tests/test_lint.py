@@ -38,6 +38,33 @@ class LintTest(unittest.TestCase):
         self.assertEqual(r.returncode, 0)
         self.assertIn("逾期", r.stdout)
 
+    def test_alphanumeric_suffix_and_readonly_files_do_not_false_positive(self):
+        p = Project(
+            extra={
+                "notes.md": "D365FO 與 Q200K 不算編號，但 Q001算。\n",
+                "inbound/vendor.md": "客戶文件裡有 Q099 與 KD-88。\n",
+            }
+        )
+        r = p.run("--today", "2030-01-03", "lint")
+        self.assertEqual(r.returncode, 0, r.stdout)
+
+    def test_md_register_ignores_comments_and_code_fences(self):
+        kd = (
+            KEY_DECISIONS
+            + "\n<!--\n### KD-99 註解範例\n- **狀態**：提案\n-->\n"
+            + "```markdown\n### KD-98 程式碼範例\n- **狀態**：提案\n```\n"
+        )
+        p = Project(key_decisions=kd)
+        self.assertEqual(p.run("--today", "2030-01-03", "lint").returncode, 0)
+        self.assertNotIn("KD-99", p.run("status").stdout)
+        self.assertNotIn("KD-98", p.run("status").stdout)
+
+    def test_invalid_register_regex_is_rejected(self):
+        p = Project()
+        r = p.run("config", "--set", "registers.Q.id=[unclosed")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("正規表示式無效", r.stdout)
+
 
 class FactsTest(unittest.TestCase):
     def test_optional_register_may_be_missing(self):

@@ -39,7 +39,13 @@ def cmd_guard():
         }
 
     defaults = DEFAULT_CONFIG["external_tools"]
-    is_external = any(p in tool for p in (cfg or {}).get("external_tools", defaults))
+    is_internal = not external and any(
+        p in tool for p in (cfg or {}).get("internal_tools", []) if p
+    )
+    is_external = not is_internal and (
+        any(p in tool for p in (cfg or {}).get("external_tools", defaults) if p)
+        or (bool(external) and tool.startswith("mcp__"))
+    )
     if is_external:
         if external:  # 保密這一關寧可擋錯
             print(f"archkit：{external}，修好之前不放行對外查詢。", file=sys.stderr)

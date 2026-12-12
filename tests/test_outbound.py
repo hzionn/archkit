@@ -1,6 +1,10 @@
 """各方、收件方與外寄前檢查。"""
 
+import base64
 import unittest
+import urllib.parse
+import zipfile
+import zlib
 
 from support import DOCS, PARTIES, Project, make_docx
 
@@ -217,3 +221,65 @@ class OutboundTest(unittest.TestCase):
         r = Project().run("outbound")
         self.assertEqual(r.returncode, 2)
         self.assertIn("internal_terms 是空的", r.stdout)
+
+    def test_missing_explicit_path_fails(self):
+        r = Project(config=DOCS).run("outbound", "deliverables/does-not-exist.docx")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("找不到要檢查的路徑", r.stderr)
+
+    def test_reports_multiple_hits_attributes_and_hygiene_in_office(self):
+        p = Project(config=DOCS)
+        dst = p.root / "deliverables/sow.docx"
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        with zipfile.ZipFile(dst, "w") as z:
+            z.writestr(
+                "word/document.xml",
+                "<w:p><w:t>第一次人天</w:t><w:ins><w:t>第二次人天</w:t></w:ins></w:p>",
+            )
+            z.writestr("word/comments.xml", '<w:comment w:id="1" w:author="毛利審核"/>')
+            z.writestr(
+                "word/_rels/doc.rels", '<Relationship Target="https://x/人天估算"/>'
+            )
+            z.writestr("docProps/core.xml", "<dc:creator>王小明</dc:creator>")
+            z.writestr("docProps/app.xml", "<Company>範例雲端</Company>")
+        r = p.run("outbound")
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual(r.stdout.count("word/document.xml：「人天」"), 2)
+        self.assertIn("word/comments.xml：「毛利」", r.stdout)
+        self.assertIn("word/_rels/doc.rels：「人天」", r.stdout)
+        self.assertIn("含未接受的追蹤修訂", r.stdout)
+        self.assertIn("含殘留註解", r.stdout)
+        self.assertIn("作者：王小明", r.stdout)
+        self.assertIn("公司：範例雲端", r.stdout)
+
+    def test_reads_compressed_drawio_and_doc_withhold_without_internal_terms(self):
+        xml = urllib.parse.quote(
+            '<mxGraphModel><mxCell value="含毛利估算"/></mxGraphModel>'
+        )
+        comp = zlib.compressobj(9, zlib.DEFLATED, -15)
+        b64 = base64.b64encode(comp.compress(xml.encode()) + comp.flush()).decode()
+        p = Project(
+            config=DOCS,
+            extra={
+                "deliverables/arch.drawio": f"<mxfile><diagram>{b64}</diagram></mxfile>",
+                "deliverables/bad.drawio": "<mxfile><diagram>!!!not-b64!!!</diagram></mxfile>",
+            },
+        )
+        r = p.run("outbound")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("deliverables/arch.drawio:diagram#1：「毛利」", r.stdout)
+        self.assertIn("deliverables/bad.drawio", r.stdout)
+        docs = [
+            {
+                "id": "a",
+                "name": "問",
+                "sharing": "external",
+                "to": ["vendor"],
+                "output": "./deliverables/ask",
+            }
+        ]
+        p2 = Project(
+            config={"parties": PARTIES, "documents": docs},
+            extra={"deliverables/ask/q.md": "折扣\n"},
+        )
+        self.assertEqual(p2.run("outbound").returncode, 1)

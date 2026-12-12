@@ -92,7 +92,7 @@ def main():
         action="append",
         default=[],
         metavar="key=值",
-        help="改設定，驗過才寫入。值是 JSON，不是 JSON 就當字串；key+=值 是加進陣列",
+        help="改設定，驗過才寫入。key+=值 加進陣列，key-=值 從陣列移除",
     )
     p.add_argument(
         "--unset",

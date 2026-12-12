@@ -2,15 +2,40 @@
 
 import codecs
 import datetime
+import os
 import re
+import tempfile
 from collections import defaultdict
+
+
+def md_body_lines(lines):
+    """略過 Markdown 的程式碼區塊（```）與 HTML 註解（<!-- -->），回傳 (行號, 內容)。"""
+    in_fence, in_comment = False, False
+    for n, line in enumerate(lines, 1):
+        if not in_comment and line.lstrip().startswith("```"):
+            in_fence = not in_fence
+            continue
+        if in_fence:
+            continue
+        if in_comment:
+            if "-->" in line:
+                in_comment = False
+            continue
+        if "<!--" in line:
+            before, _, rest = line.partition("<!--")
+            if "-->" not in rest:
+                in_comment = True
+            line = before
+            if not line.strip():
+                continue
+        yield n, line
 
 
 class Register:
     def __init__(self, key, spec, root):
         self.key, self.spec = key, spec
         self.path = root / spec["path"]
-        self.id_re = re.compile(r"(?<![A-Za-z0-9])(?:%s)(?![0-9])" % spec["id"])
+        self.id_re = re.compile(r"(?<![A-Za-z0-9])(?:%s)(?![A-Za-z0-9])" % spec["id"])
         self.is_md = self.path.suffix.lower() == ".md"
         self.rows, self.problems = [], []
         if not self.path.is_file():
@@ -53,7 +78,7 @@ class Register:
         other_heading = re.compile(r"^#{1,%d}\s" % level)
         field = re.compile(r"^- \*\*(.+?)\*\*\s*[：:]\s*(.*)$")
         cur = None
-        for n, line in enumerate(lines, 1):
+        for n, line in md_body_lines(lines):
             m = start.match(line)
             if m:
                 cur = {"_id": m.group(1), "_title": m.group(2).strip(), "_line": n}
@@ -156,9 +181,18 @@ def read_tsv_raw(path):
 
 
 def write_tsv_raw(path, lines, nl, bom):
-    path.write_bytes(
-        (codecs.BOM_UTF8 if bom else b"") + (nl.join(lines) + nl).encode("utf-8")
-    )
+    payload = (codecs.BOM_UTF8 if bom else b"") + (nl.join(lines) + nl).encode("utf-8")
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(payload)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
 
 
 def tsv_register(regs, key):

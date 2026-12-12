@@ -4,13 +4,13 @@
 
 核心不分雲端廠商、不分產業，也不假設案子只有甲乙雙方。特定類型案子的經驗收在 playbook，需要時才掛上去。
 
-目前是 0.3.2。
+目前是 0.3.3。
 
 ## 裡面有什麼
 
 | 功能 | 怎麼叫 | 做什麼 |
 | --- | --- | --- |
-| 接上專案 | `/archkit:setup` | 先看懂資料夾現況，再逐項確認並寫好 `archkit.json` 與登記表；可從零建立，也可對應既有結構或協助整理 |
+| 接上專案 | `/archkit:setup` | 先看資料夾與你手邊的隨筆／信件，1～2 輪先建好保密守門與起手設定就開工；讀者、文件清單與工具等用到再補，成案時也可一次配齊 |
 | 現在到哪了 | `/archkit:where-are-we` | 讀登記表與現況檔，兩分鐘內講出目前卡點與最該先做的三件事 |
 | 開會前 | `/archkit:before-meeting` | 依與會對象挑題、改寫成對方答得出來的問法，產出對外版議程與內部版準備 |
 | 開完會 | `/archkit:after-meeting` | 把筆記、逐字稿或口述拆成決議、答案、新問題、會後事項與關鍵決策變動，經確認再寫進登記表 |
@@ -141,7 +141,7 @@ archkit 預設六份登記表。名稱、路徑、欄位都可以在設定裡改
 | `archkit playbooks [名稱]` | 列出所有可用 playbook，或印出指定那一份的內容 |
 | `archkit config [key]` | 印出實際生效的設定（含預設值） |
 | `archkit config --explain [key]` | 說明該欄位的型別、能不能自訂 key、合併規則與修改後的影響 |
-| `archkit config --set key=值` | 修改設定：先在副本驗證，會弄壞設定或新增 `lint` 錯誤就不寫入。`key+=值` 加進陣列，`--unset key` 恢復預設，`--dry-run` 只試跑不寫入 |
+| `archkit config --set key=值` | 修改設定：先在副本驗證，會弄壞設定或新增 `lint` 錯誤就不寫入。`key+=值` 加進陣列、`key-=值` 從陣列移除、`--unset key` 恢復預設、`--dry-run` 只試跑不寫入 |
 
 設定檔的完整欄位說明見 [docs/config.md](docs/config.md)，完整範例見 [examples/archkit.example.json](examples/archkit.example.json)。
 
@@ -192,9 +192,9 @@ archkit 不內建外部工具；`/archkit:setup` 會偵測當前 session 已接�
 
 ## hook 與檢查擋不到的地方
 
-- 唯讀守門只攔截 `Write`、`Edit` 這類檔案工具，透過 shell 指令改檔不會被擋。
+- 唯讀守門只攔截 `Write`、`Edit` 這類檔案工具，保密詞守門也不攔截 `Bash`；透過 shell 指令改檔或外送資料（例如 `curl`、`gh`）不會被擋。
 - 保密詞與內部用語都是字串比對，換成縮寫、別名或譯名就比不到，清單要自己列齊。
-- 哪些工具算「對外」取決於 `external_tools` 設定，新接的搜尋或查詢工具要自己加進去。
+- 哪些工具算「對外」取決於 `external_tools` 設定，新接的搜尋或查詢工具要自己加進去；若本機工具剛好撞名，可加進 `internal_tools` 放行。
 - `outbound` 無法讀取 PDF 與圖片，執行時會把這些檔案列出來，請你人工逐一檢視。
 
 ## 開發

@@ -63,7 +63,7 @@
   | `lint` | `archkit lint` |
   | `status` | `status`、`open`、`next-id`、SessionStart 的 `brief` |
   | `write` | `add`、`set` |
-  | `documents`、`outbound`、`playbooks`、`settings`、`init` | 各自同名的指令（`settings` 是 `archkit config`） |
+  | `documents`、`outbound`、`playbooks`、`settings`（與 `settings_spec`）、`init` | 各自同名的指令（`settings` 是 `archkit config`） |
   | `guard` | PreToolUse hook |
   | `cli` | 參數與分派 |
 

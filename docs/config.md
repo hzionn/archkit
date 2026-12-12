@@ -13,6 +13,7 @@
 | `archkit config --explain [key]` | 說明該設定的型別、能不能自訂 key、合併規則與修改後的影響；不帶 key 列出全部 |
 | `archkit config --set key=值` | 在副本上修改並驗證，通過才寫入。值優先當 JSON 解析，不是 JSON 就當字串；可重複指定多個 |
 | `archkit config --set key+=值` | 追加進陣列；若該陣列原本沒寫過，會從目前生效的預設清單往上加 |
+| `archkit config --set key-=值` | 從陣列移除單一項目；移除暫時加入的保密詞或 `withhold` 時用 |
 | `archkit config --unset key` | 從設定檔移除該欄位，恢復預設值 |
 | `--dry-run` | 只顯示改前改後、影響範圍與新增提醒，不寫入檔案 |
 
@@ -119,6 +120,7 @@
 | --- | --- | --- |
 | `confidential_terms` | `[]` | 保密詞。對外查詢的內容出現任何一個就擋下，不分大小寫 |
 | `external_tools` | 網頁搜尋與各家文件查詢工具 | 工具名稱含這些字串的算「對外」。新接的搜尋工具寫在這裡，會加在預設清單後面 |
+| `internal_tools` | `[]` | 工具名稱含這些字串的視為本機或內部工具，即使符合 `external_tools` 也不攔保密詞（設定檔損壞時不生效） |
 | `readonly` | `[]` | 唯讀範圍。符合的檔案如果已經存在就不給改；在裡面新增檔案可以 |
 | `outbound.paths` | `["deliverables/*"]` | 會寄出去的東西放哪裡。`archkit outbound` 不給路徑時掃這些 |
 | `outbound.internal_terms` | `[]` | 出現在外寄檔案裡就代表內部資訊外流的字眼，例如「人天」「毛利」。對所有收件方都查。是空的話 `archkit outbound` 會拒絕判定通過 |

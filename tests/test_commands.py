@@ -232,3 +232,30 @@ class NotesTest(unittest.TestCase):
             self.assertEqual(
                 (Path(d) / "tracking/notes.tsv").read_text(encoding="utf-8"), NOTE_ROWS
             )
+            r = subprocess.run(
+                [sys.executable, "-B", str(SCRIPT), "add", "AI", "action=確認規格"],
+                cwd=d,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(r.stdout.strip(), "AI-001")
+            self.assertIn(
+                "AI-001\t確認規格\t\t\t\topen\t",
+                (Path(d) / "tracking/actions.tsv").read_text(encoding="utf-8"),
+            )
+
+    def test_layout_uses_custom_state_file_and_brief_reads_stdin_cwd(self):
+        p = Project(config={"state_file": "docs/STATE.md"})
+        r = p.run("init", "--layout")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertTrue((p.root / "docs/STATE.md").is_file())
+        brief = subprocess.run(
+            [sys.executable, "-B", str(SCRIPT), "brief"],
+            input=json.dumps({"cwd": str(p.root)}),
+            cwd=tempfile.gettempdir(),
+            capture_output=True,
+            text=True,
+            env={"PATH": "/usr/bin:/bin"},
+        )
+        self.assertEqual(brief.returncode, 0)
+        self.assertIn("archkit｜", brief.stdout)

@@ -3,10 +3,11 @@
 import fnmatch
 import re
 from collections import Counter, defaultdict
+from pathlib import Path
 
 from .config import matches, party_map, party_name
 from .playbooks import find_playbook
-from .registers import load_registers, overdue_rows, parse_date
+from .registers import load_registers, md_body_lines, overdue_rows, parse_date
 from .schema import CONFIG_NAME, HISTORY, PEOPLE, SHARING
 
 
@@ -90,16 +91,22 @@ def lint_registers(cfg, root, today, regs):
             text = path.read_text(encoding="utf-8-sig")
         except (UnicodeDecodeError, OSError):
             continue
-        fixable = not matches(rel, readonly)  # 唯讀的檔案改不了，用語就不檢查
-        for n, line in enumerate(text.split("\n"), 1):
+        if matches(rel, readonly):  # 唯讀的檔案改不了，編號引用與用語都不檢查
+            continue
+        lines = text.split("\n")
+        numbered = (
+            md_body_lines(lines)
+            if path.suffix.lower() == ".md"
+            else enumerate(lines, 1)
+        )
+        for n, line in numbered:
             for key, reg in regs.items():
                 for rid in reg.ids_in(line):
                     if rid not in defined[key] and rid not in ignore_refs:
                         dangling[rid].append(f"{rel}:{n}")
-            if fixable:
-                for term in terminology:
-                    if term in line:
-                        banned[term].append(f"{rel}:{n}")
+            for term in terminology:
+                if term in line:
+                    banned[term].append(f"{rel}:{n}")
     for rid in sorted(dangling):
         where = dangling[rid]
         more = f" 等 {len(where)} 處" if len(where) > 3 else ""
@@ -195,7 +202,10 @@ def lint_config(cfg, root, today):
                 warns.append(
                     f"documents：{did} 的讀者「{rid}」是 {party_name(pm, rp)} 的人，但收件方（to）沒有這一方"
                 )
-        out = (doc.get("output") or "").rstrip("/")
+        raw_out = (doc.get("output") or "").strip()
+        out = Path(raw_out).as_posix().rstrip("/") if raw_out else ""
+        if out == ".":
+            out = ""
         if out and outbound:
             in_outbound = bool(matches(out + "/x", outbound) or matches(out, outbound))
             if sharing == "internal" and in_outbound:
@@ -214,6 +224,17 @@ def lint_config(cfg, root, today):
             warns.append(f"readers：{rid} 沒寫是誰（who）")
         if r.get("party") and r["party"] not in pm:
             errs.append(f"readers：{rid} 的 party「{r['party']}」沒有定義在 parties 裡")
+
+    for key, spec in cfg["registers"].items():
+        if not isinstance(spec.get("path"), str) or not spec["path"].strip():
+            errs.append(f"registers.{key}：缺少 path 字串")
+        if not isinstance(spec.get("id"), str) or not spec["id"].strip():
+            errs.append(f"registers.{key}：缺少 id 正規表示式")
+        else:
+            try:
+                re.compile(spec["id"])
+            except re.error as e:
+                errs.append(f"registers.{key}：id 正規表示式無效（{e}）")
 
     for name in cfg["playbooks"]:
         if not find_playbook(name, root):

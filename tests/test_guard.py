@@ -94,6 +94,17 @@ class GuardTest(unittest.TestCase):
         self.assertIn("WebSearch", tools)
         self.assertEqual(tools.count("my_search"), 1)
 
+    def test_internal_tools_allowlist_and_broken_config_blocks_all_mcp(self):
+        p = Project(config=dict(CONFIG, internal_tools=["local_kb"]))
+        self.assertEqual(
+            p.guard("mcp__local_kb__search_documents", {"q": "範例銀行"}).returncode, 0
+        )
+        self.assertEqual(
+            p.guard("mcp__tavily__search", {"q": "範例銀行"}).returncode, 2
+        )
+        p.write("archkit.json", "{ 壞掉")
+        self.assertEqual(p.guard("mcp__custom__anything", {"q": "hello"}).returncode, 2)
+
     def test_noop_outside_archkit_project(self):
         with tempfile.TemporaryDirectory() as d:
             payload = json.dumps(

@@ -1,7 +1,6 @@
 """archkit config：看設定、解釋某一項能不能改、驗過再改。"""
 
 import copy
-import difflib
 import json
 import re
 import sys
@@ -9,101 +8,26 @@ from pathlib import Path
 
 from .config import build_config
 from .lint import lint_config
-from .schema import CONFIG_NAME, DEFAULT_CONFIG, EFFECTS, MERGE_KEYS, SCHEMA, TYPE_NAMES
+from .schema import CONFIG_NAME, DEFAULT_CONFIG, EFFECTS, SCHEMA
+from .settings_spec import describe, dig, effect_of, merge_rule, show, spec_at
 
 
-def dig(value, parts):
-    """沿著路徑往下取值。回傳 (有沒有, 值)。"""
-    for part in parts:
-        if isinstance(value, dict) and part in value:
-            value = value[part]
-        elif isinstance(value, list) and part.isdigit() and int(part) < len(value):
-            value = value[int(part)]
-        else:
-            return False, None
-    return True, value
-
-
-def spec_at(parts):
-    """沿著 SCHEMA 走到某個設定路徑。回傳 (形狀, 查 EFFECTS 用的路徑, 問題)。形狀是 None 代表那一塊不檢查。"""
-
-    def obj(spec):
-        return (
-            next((a for a in spec if isinstance(a, dict)), spec[0])
-            if isinstance(spec, tuple)
-            else spec
-        )
-
-    spec, walked, pattern = SCHEMA, [], []
-    for part in parts:
-        spec = obj(spec)
-        if isinstance(spec, list):
-            spec = obj(spec[0])
-            if part.isdigit():
-                walked.append(part)
-                continue
-        if spec is None:
-            return None, pattern, None
-        here = ".".join(walked) or CONFIG_NAME
-        if not isinstance(spec, dict):
-            return (
-                None,
-                pattern,
-                f"{here} 是{TYPE_NAMES.get(spec, '一個值')}，底下沒有欄位。",
-            )
-        if part in spec:
-            spec = spec[part]
-            pattern.append(part)
-        elif "*" in spec:
-            spec = spec["*"]
-            pattern.append("*")
-        else:
-            near = difflib.get_close_matches(part, list(spec), n=1)
-            guess = f"是不是要寫 {near[0]}？" if near else ""
-            return (
-                None,
-                pattern,
-                f"archkit 不認得 {'.'.join(walked + [part])}：{here} 只認 {'、'.join(spec)}。{guess}寫進去也不會有指令或 skill 讀它。",
-            )
-        walked.append(part)
-    return spec, pattern, None
-
-
-def describe(spec):
-    if spec is None:
-        return "沒有固定形狀，由讀它的指令決定認哪些欄位"
-    if isinstance(spec, str):
-        return TYPE_NAMES[spec]
-    if isinstance(spec, list):
-        return "陣列，可以任意增減；每一項是" + describe(spec[0])
-    if isinstance(spec, tuple):
-        return " 或 ".join(describe(a) for a in spec)
-    named = [k for k in spec if k != "*"]
-    if "*" in spec:
-        fixed = f"（{'、'.join(named)} 有固定用途）" if named else ""
-        return f"物件，key 自己取、幾個都可以{fixed}；每一個是" + describe(spec["*"])
-    return f"物件，只認這幾個 key：{'、'.join(named)}"
-
-
-def merge_rule(top):
-    if top in MERGE_KEYS:
-        return f"{top} 只寫其中幾個 key 時，其餘沿用預設值"
-    if top == "external_tools":
-        return "你寫的會加在預設清單後面，預設的拿不掉"
-    return f"{top} 有寫就整個取代預設值，不會合併"
-
-
-def effect_of(pattern):
-    for n in range(len(pattern), 0, -1):
-        hit = EFFECTS.get(".".join(pattern[:n]))
-        if hit:
-            return hit
-    return ""
-
-
-def show(value, limit=160):
-    text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
-    return text if len(text) <= limit else text[:limit] + "…"
+def parse_value(raw, spec, op):
+    """依目標欄位形狀解析值：目標明確是字串時保留原字面，避免純數字案號被轉成整數。"""
+    target = spec[0] if (op in ("+=", "-=") and isinstance(spec, list)) else spec
+    if target == "str":
+        if raw.startswith('"') and raw.endswith('"'):
+            try:
+                parsed = json.loads(raw)
+                if isinstance(parsed, str):
+                    return parsed
+            except ValueError:
+                pass
+        return raw
+    try:
+        return json.loads(raw)
+    except ValueError:
+        return raw
 
 
 def config_explain(cfg, key):
@@ -138,26 +62,23 @@ def config_change(cfg, root, args):
     new = copy.deepcopy(user)
     changed = []
     for item in args.set:
-        m = re.match(r"^([^=+\s]+)\s*(\+?=)(.*)$", item, re.S)
+        m = re.match(r"^([^\s=]+?)\s*(\+=|-=|=)(.*)$", item, re.S)
         if not m:
             print(
-                f"「{item}」看不懂。寫成 key=值，或 key+=值（加進陣列）。",
+                f"「{item}」看不懂。寫成 key=值、key+=值（加進陣列）或 key-=值（從陣列移除）。",
                 file=sys.stderr,
             )
             return 2
         key, op, raw = m.group(1), m.group(2), m.group(3)
-        try:
-            value = json.loads(raw)
-        except ValueError:
-            value = raw
         parts = key.split(".")
         spec, pattern, problem = spec_at(parts)
         if problem:
             print(problem)
             return 3
-        if op == "+=" and spec is not None and not isinstance(spec, list):
-            print(f"{key} 不是陣列，不能用 +=。", file=sys.stderr)
+        if op in ("+=", "-=") and spec is not None and not isinstance(spec, list):
+            print(f"{key} 不是陣列，不能用 {op}。", file=sys.stderr)
             return 2
+        value = parse_value(raw, spec, op)
         node = new
         for part in parts[:-1]:
             if isinstance(node, list) and part.isdigit() and int(part) < len(node):
@@ -180,10 +101,9 @@ def config_change(cfg, root, args):
         elif not isinstance(node, dict):
             print(f"{key}：上一層不是物件。", file=sys.stderr)
             return 2
-        if op == "+=":
+        if op in ("+=", "-="):
             current = node.get(last) if isinstance(node, dict) else node[last]
             if current is None:
-                # 沒寫過的陣列：從實際生效的值開始加（對外工具除外，它本來就是追加）
                 found, eff = dig(cfg, parts)
                 current = (
                     list(eff)
@@ -191,20 +111,25 @@ def config_change(cfg, root, args):
                     else []
                 )
             if not isinstance(current, list):
-                print(f"{key} 不是陣列，不能用 +=。", file=sys.stderr)
+                print(f"{key} 不是陣列，不能用 {op}。", file=sys.stderr)
                 return 2
-            if value in current:
-                print(f"{key} 裡已經有 {show(value)}，沒有改。")
-                continue
-            node[last] = current + [value]
+            if op == "+=":
+                if value in current:
+                    print(f"{key} 裡已經有 {show(value)}，沒有改。")
+                    continue
+                node[last] = current + [value]
+            else:
+                if value not in current:
+                    print(f"{key} 裡沒有 {show(value)}，沒有改。")
+                    continue
+                node[last] = [x for x in current if x != value]
         else:
             node[last] = value
         changed.append((parts, pattern))
     for key in args.unset:
         parts = key.split(".")
-        found, _ = dig(new, parts[:-1])
-        parent = dig(new, parts[:-1])[1] if found else None
-        if not isinstance(parent, dict) or parts[-1] not in parent:
+        found, parent = dig(new, parts[:-1])
+        if not found or not isinstance(parent, dict) or parts[-1] not in parent:
             print(
                 f"{CONFIG_NAME} 裡沒有寫 {key}（現在用的是預設值），沒有東西可以拿掉。",
                 file=sys.stderr,
@@ -286,11 +211,11 @@ def cmd_config(cfg, root, args):
     if args.explain:
         return config_explain(cfg, args.key)
     value = {k: v for k, v in cfg.items() if not k.startswith("_")}
-    for part in args.key.split(".") if args.key else []:
-        if not isinstance(value, dict) or part not in value:
+    if args.key:
+        found, value = dig(value, args.key.split("."))
+        if not found:
             print(f"設定裡沒有 {args.key}", file=sys.stderr)
             return 2
-        value = value[part]
     print(
         value
         if isinstance(value, str)

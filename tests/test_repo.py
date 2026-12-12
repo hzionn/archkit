@@ -62,6 +62,10 @@ class StructureTest(unittest.TestCase):
             meta = front_matter(p)
             self.assertEqual(meta.get("name"), p.stem)
             self.assertTrue(meta.get("description"), p.stem)
+            self.assertTrue(
+                meta.get("tools") or meta.get("disallowedTools"),
+                f"{p.stem} 應在 frontmatter 限制工具權限（tools 或 disallowedTools）",
+            )
 
     def test_relative_links_resolve(self):
         link = re.compile(r"\]\((?!https?://|#)([^)]+)\)")

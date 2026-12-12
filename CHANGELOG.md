@@ -1,5 +1,16 @@
 # 改了什麼
 
+## 0.3.3
+
+強化外寄檢查、守門、agent 權限、設定指令與 `setup` 輕量開工流程：
+
+- `archkit outbound`：不存在的路徑改回傳錯誤（不再靜默通過）；同檔回報全部命中（每處上限 10 筆）；掃描 Office XML 屬性與 `.rels`、支援壓縮格式 `.drawio`；自動偵測未接受的追蹤修訂、殘留註解與作者／公司檔案屬性；修正路徑正規化與僅設 `withhold` 時的判定。
+- 三個 agent（`cold-reader`、`doc-reviewer`、`fact-checker`）在 frontmatter 硬性限制 `tools`／`disallowedTools`，並由 `test_repo.py` 驗證；`is-it-true` 派 `fact-checker` 時帶入 `tools.docs` 與官方網域，`write-doc`／`before-sending` 改傳純文字或原始 Markdown 給 `cold-reader`。
+- `guard` 新增 `internal_tools` 本機白名單、擴充預設 `external_tools`，並在 `archkit.json` 損壞時保守封鎖未知 `mcp__.*`。
+- `archkit config` 拆出 `settings_spec.py` 維持模組行數上限；新增陣列移除語法 `key-=值`、支援陣列索引查詢、目標為字串欄位時保留純數字案號。
+- `lint` 與登記表：編號正則右邊界改為 `(?![A-Za-z0-9])`、跳過唯讀檔與 Markdown 程式碼區塊／HTML 註解、驗證 `registers` 正則合法性、TSV 改原子寫入、`AI` 補上預設狀態 `open`、`init --layout` 遵循自訂 `state_file`、`brief` 支援 stdin `cwd`。
+- `setup` 改為預設輕量接軌（先收手邊隨筆／信件、1～2 輪建好保密詞與起手設定，其餘用到再補），完整清單移至 `skills/setup/full-setup.md`；並釐清 `setup`/`remember`、`where-are-we`/`playbook` 觸發邊界。
+
 ## 0.3.2
 
 畫圖分三層：

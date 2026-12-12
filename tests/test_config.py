@@ -222,3 +222,19 @@ class ConfigChangeTest(unittest.TestCase):
         r = p.run("config", "--set", 'confidential_terms=["範例銀行"]')
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(p.run("status").returncode, 0)
+
+    def test_remove_from_array_numeric_string_and_list_index_lookup(self):
+        docs = [{"id": "sow", "name": "SOW", "sharing": "external", "version": "v0.1"}]
+        p = self.project(documents=docs)
+        self.assertEqual(p.run("config", "documents.0.version").stdout.strip(), "v0.1")
+        r = p.run("config", "--set", "confidential_terms+=202601")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("202601", self.saved(p)["confidential_terms"])
+        r = p.run("config", "--set", "parties.vendor.withhold-=折扣")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("拿掉 折扣", r.stdout)
+        self.assertEqual(self.saved(p)["parties"]["vendor"]["withhold"], ["報價"])
+        self.assertIn(
+            "沒有", p.run("config", "--set", "parties.vendor.withhold-=折扣").stdout
+        )
+        self.assertEqual(p.run("config", "--set", "stage-=設計").returncode, 2)

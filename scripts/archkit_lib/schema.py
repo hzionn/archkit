@@ -51,6 +51,7 @@ DEFAULT_CONFIG = {
             "owner": "owner",
             "due": "due",
             "status": "status",
+            "default_status": "open",
             "closed": ["done", "dropped"],
         },
         "KD": {
@@ -93,6 +94,10 @@ DEFAULT_CONFIG = {
     "external_tools": [
         "WebSearch",
         "WebFetch",
+        "web_search",
+        "tavily",
+        "perplexity",
+        "query-docs",
         "docs_search",
         "docs_fetch",
         "code_sample_search",
@@ -103,6 +108,7 @@ DEFAULT_CONFIG = {
         "get_documents",
         "answer_query",
     ],
+    "internal_tools": [],
     "readonly": [],
 }
 
@@ -223,6 +229,7 @@ SCHEMA = {
     "outbound": {"paths": ["str"], "internal_terms": ["str"]},
     "confidential_terms": ["str"],
     "external_tools": ["str"],
+    "internal_tools": ["str"],
     "readonly": ["str"],
 }
 
@@ -261,6 +268,7 @@ EFFECTS = {
     "playbooks": "playbook skill 讀這裡列的幾份。列了找不到的名稱 lint 會報錯。",
     "outbound": "paths 決定 archkit outbound 預設掃哪裡，也決定文件的產出算不算放對地方；internal_terms 對所有收件方都查，清空的話 outbound 會拒絕判定通過。",
     "confidential_terms": "存檔後下一次工具呼叫就生效：對外查詢帶到任何一個就被擋。太短或太常見的詞會擋到正常的查詢。",
-    "external_tools": "工具名稱含這些字串的都算對外查詢，會被保密詞檢查。預設的幾個拿不掉。",
+    "external_tools": "工具名稱含這些字串的都算對外查詢，會被保密詞檢查。預設的幾個拿不掉；若是本機工具被誤攔，請加進 internal_tools。",
+    "internal_tools": "工具名稱含這些字串的視為本機或內部工具，即使符合 external_tools 也不攔保密詞。不要把會連外網的工具寫在這裡。",
     "readonly": "存檔後下一次工具呼叫就生效：符合的既有檔案不能改，新增檔案可以。把還在編輯的路徑放進來會擋到自己。",
 }

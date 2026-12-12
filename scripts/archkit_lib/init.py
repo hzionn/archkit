@@ -47,10 +47,12 @@ def cmd_init(args):
             if not d.exists():
                 d.mkdir(parents=True)
                 made.append(name + "/")
-        state = root / DEFAULT_CONFIG["state_file"]
+        state_rel = cfg.get("state_file") or DEFAULT_CONFIG["state_file"]
+        state = root / state_rel
         if not state.exists():
+            state.parent.mkdir(parents=True, exist_ok=True)
             state.write_text(STATE_STUB.format(name=root.name), encoding="utf-8")
-            made.append(DEFAULT_CONFIG["state_file"])
+            made.append(state_rel)
     print("建立了：" + "、".join(made) if made else "都已經有了，沒有動任何檔案")
     if custom:
         print("這幾份登記表還不存在，欄位又是自訂的，要自己建：" + "、".join(custom))

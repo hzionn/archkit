@@ -1,6 +1,7 @@
 """現況：archkit status、open、next-id，以及 SessionStart hook 用的 brief。"""
 
 import datetime
+import json
 import os
 import sys
 from collections import Counter
@@ -129,7 +130,13 @@ def cmd_status(cfg, root, args):
 
 def cmd_brief():
     """SessionStart hook：一行現況。不是 archkit 專案、或任何地方出錯，就什麼都不印。"""
-    root = find_root(os.environ.get("CLAUDE_PROJECT_DIR") or ".")
+    cwd = None
+    if not sys.stdin.isatty():
+        try:
+            cwd = (json.load(sys.stdin) or {}).get("cwd")
+        except (ValueError, OSError, AttributeError):
+            cwd = None
+    root = find_root(os.environ.get("CLAUDE_PROJECT_DIR") or cwd or ".")
     if not root:
         return 0
     cfg = load_config(root)
