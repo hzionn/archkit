@@ -5,6 +5,17 @@
 - 只寫這個專案自己的事。沒寫的 key 用預設值。
 - `archkit config` 印出實際生效的值（含預設值）；`archkit config facts.max_age_days` 只看一項。
 - `archkit init` 產生起手設定；`/archkit:setup` 會問過之後幫你填。
+- 之後要改，用 `/archkit:remember` 講要什麼，或自己下指令。暫時的事不進設定，記成備忘（登記表 `N`）：
+
+| 指令 | 做什麼 |
+| --- | --- |
+| `archkit config --explain [key]` | 這個設定是什麼形狀、能不能自己加 key、合併規則、改了會怎樣。不帶 key 列出全部 |
+| `archkit config --set key=值` | 在副本上改、驗過才寫入。值是 JSON，不是 JSON 就當字串。可以給多次 |
+| `archkit config --set key+=值` | 加進陣列。沒寫過的陣列從目前生效的清單往上加 |
+| `archkit config --unset key` | 從設定檔拿掉，回到預設值 |
+| `--dry-run` | 只顯示改前改後、副作用、會多出的提醒，不寫入 |
+
+`--set` 的回傳碼：`0` 寫入了；`1` 這樣改會弄壞（型別不對，或 `lint` 會多出錯誤），沒有寫入；`3` archkit 不認得這個欄位，沒有寫入。用指令寫入會把檔案重新排版成兩格縮排。
 - 完整的例子在 [examples/archkit.example.json](../examples/archkit.example.json)。
 
 **合併規則。** 最上層的 key 有寫就整個取代預設值（例如寫了 `registers`，就要把用得到的登記表全部列出來）。例外是這幾組：`next`、`writing`、`facts`、`tools`、`diagrams`、`outbound`，只寫其中幾個 key 時，其餘沿用預設值。另一個例外是 `external_tools`：你寫的會加在預設清單後面，預設的拿不掉。
@@ -140,7 +151,7 @@ archkit 不內建這些工具，只記這個專案用哪一個。
 
 | key | 預設 | 意思 |
 | --- | --- | --- |
-| `registers` | 五份，見下 | 登記表的定義 |
+| `registers` | 六份，見下 | 登記表的定義 |
 | `links` | Q 的 `blocks` 欄 ↔ KD 的「關聯」欄 | 兩份登記表之間要互相對得上的關聯 |
 | `scan` | `["**/*.md", "**/*.tsv"]` | `lint` 會到這些檔案裡找「指到不存在的編號」與不該出現的用語 |
 | `ignore` | `["archived/*", "templates/*", ".git/*"]` | 不掃的路徑 |
@@ -148,7 +159,7 @@ archkit 不內建這些工具，只記這個專案用哪一個。
 
 `registers` 的 key 是登記表的代號（例如 `Q`），用在 `archkit open Q`、`archkit add Q`。副檔名是 `.md` 的當成 Markdown 登記表，其他當成 TSV。
 
-預設的五份：
+預設的六份：
 
 | 代號 | 檔案 | 記什麼 |
 | --- | --- | --- |
@@ -157,6 +168,7 @@ archkit 不內建這些工具，只記這個專案用哪一個。
 | `AI` | `tracking/actions.tsv` | 會後要做的事 |
 | `KD` | `tracking/key-decisions.md` | 要對方點頭的關鍵決策 |
 | `F` | `tracking/facts.tsv` | 查證過的產品事實。選用：沒有這個檔案不算錯 |
+| `N` | `tracking/notes.tsv` | 備忘：一段時間內有效的事，欄位是 `note`、`why`、`since`、`until`、`status`（有效、失效）。選用 |
 
 既有的專案把 `path` 與欄名指到原本的檔案就好，不用改檔案。
 
@@ -176,6 +188,8 @@ archkit 不內建這些工具，只記這個專案用哪一個。
 | `date` | | 日期欄。`status` 會列出最近五列；`archkit add` 沒給日期時填今天 |
 | `recheck` | | 查證日期欄。超過 `facts.max_age_days` 天、或沒填日期的列，`lint` 會提醒 |
 | `optional` | | `true` 的話，檔案不存在不算錯 |
+| `default_status` | | `archkit add` 沒給狀態時填這個值 |
+| `remind` | | `true` 的話，這份登記表當成專案的備忘：還沒結的列每次開 session 都會列出來；過了 `due` 那一欄的日期，`lint` 提醒去確認還算不算數；沒填日期不提醒 |
 
 事實登記表的欄：`id`、`claim`（主張）、`verdict`（判定）、`source`（官方 URL）、`maturity`（GA 或 Preview）、`checked`（查證日期）、`tested`（有沒有實測）、`used_in`（用在哪份文件）、`note`。
 
@@ -217,6 +231,7 @@ Markdown 登記表的欄位寫成清單：
 - 還沒結的列沒填負責人或期限（登記表有設這兩欄才檢查）
 - 有逾期的列
 - 事實超過期限沒重查，或沒有查證日期
+- 備忘過了到期日還標成有效
 - 出現 `terminology` 列的寫法
 - `next` 的日期已經過了
 - 對外文件沒寫讀者；讀者沒寫 `who`

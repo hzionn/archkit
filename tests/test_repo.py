@@ -110,6 +110,10 @@ class StructureTest(unittest.TestCase):
             self.assertEqual(errs + warns, [], f"{name} 不符合 SCHEMA")
         for key in mod.MERGE_KEYS:
             self.assertIsInstance(mod.DEFAULT_CONFIG[key], dict)
+        for key in mod.SCHEMA:
+            self.assertTrue(mod.EFFECTS.get(key), f"EFFECTS 沒有寫 {key} 改了會怎樣")
+        for key in mod.EFFECTS:
+            self.assertIsNone(mod.spec_at(key.replace("*", "x").split("."))[2], f"EFFECTS 的 {key} 不是設定欄位")
 
 
 class DenylistTest(unittest.TestCase):

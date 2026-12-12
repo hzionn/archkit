@@ -27,6 +27,8 @@
 - **寄出去的動作永遠是人做。** skill 只做檢查與判定。
 - **會變的事進 `archkit.json`。** 每個專案不一樣的做法、會隨時間變的狀態，skill 與指令一律從設定讀（`archkit config <key>`），不寫死在 skill 的文字裡。
 - **文件是寫給某一位讀者的。** 讀者定義在設定的 `readers`。在正確的前提下，讀得懂排第一；`cold-reader` 是檢查讀不讀得懂的手段。
+- **使用者講的話不是都進設定。** 設定放整個案子都成立、且有指令或檢查要讀的事；一段時間內有效的事進備忘（登記表 `N`，帶到期日）；拿不準先進備忘。分流的規則在 remember skill。
+- **能不能改，問指令。** 設定的形狀與副作用寫在程式裡（`SCHEMA`、`EFFECTS`），skill 用 `archkit config --explain` 查、用 `--set` 改；skill 的文字不重抄欄位清單。沒有東西會讀的 key 不收。
 - **不只兩方。** 案子裡有幾方都寫在設定的 `parties`；skill 的文字寫「各方」「收件方」，不假設只有我方與客戶。
 - **工具不內建。** 畫圖與文件查詢的工具由使用者自己接，plugin 只在設定裡記用哪一個。官方文件優先用廠商的查詢工具（MCP）。
 
@@ -54,7 +56,7 @@
 - `scripts/archkit.py` 只用 Python 標準函式庫，維持單一檔案。
 - 登記表的檔名、欄名、狀態值都從 `archkit.json` 讀，不寫死在程式裡。
 - `archkit init` 寫進專案的只有 `STARTER_CONFIG`。新的設定欄位預設要能讓舊專案照常運作。
-- 新增設定欄位要改四個地方：`DEFAULT_CONFIG`、`SCHEMA`、`docs/config.md`、讀它的 skill 或指令。成組的設定要能只寫其中幾個 key，就加進 `MERGE_KEYS`。
+- 新增設定欄位要改五個地方：`DEFAULT_CONFIG`、`SCHEMA`、`EFFECTS`（改了會怎樣，`archkit config --explain` 印的就是它）、`docs/config.md`、讀它的 skill 或指令。成組的設定要能只寫其中幾個 key，就加進 `MERGE_KEYS`。
 - hook 在沒有 `archkit.json` 的專案裡必須什麼都不做、什麼都不印。
 - hook 自己出錯時放行，唯一的例外是對外查詢：設定檔讀不了就擋下。
 - 每個新指令、每條新檢查都要有測試。

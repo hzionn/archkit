@@ -336,6 +336,162 @@ FACT_ROWS = (
 )
 
 
+class ConfigChangeTest(unittest.TestCase):
+    def project(self, **more):
+        return Project(config={"parties": PARTIES, "outbound": {"internal_terms": ["人天"]}, **more})
+
+    def saved(self, p):
+        return json.loads(p.read("archkit.json"))
+
+    def test_explain_says_what_a_setting_accepts(self):
+        p = self.project()
+        out = p.run("config", "--explain", "parties.vendor.withhold").stdout
+        for text in ("陣列，可以任意增減", '現在：["報價", "折扣"]', "archkit outbound 檢查給這一方的檔案時加查"):
+            self.assertIn(text, out)
+        self.assertIn("key 自己取", p.run("config", "--explain", "readers").stdout)
+        self.assertIn("只認這幾個 key：date、what", p.run("config", "--explain", "next").stdout)
+        self.assertIn("加在預設清單後面", p.run("config", "--explain", "external_tools").stdout)
+        self.assertIn("整個取代預設值", p.run("config", "--explain", "registers").stdout)
+        self.assertIn("預設：30", p.run("config", "--explain", "facts.max_age_days").stdout)
+        self.assertEqual(p.run("config", "--explain", "registers.Q.anything").returncode, 0)
+
+    def test_explain_names_what_is_not_a_setting(self):
+        p = self.project()
+        r = p.run("config", "--explain", "parties.us.tier")
+        self.assertEqual(r.returncode, 3)
+        self.assertIn("parties.us 只認 name、role、withhold", r.stdout)
+        r = p.run("config", "--explain", "confidental_terms")
+        self.assertEqual(r.returncode, 3)
+        self.assertIn("是不是要寫 confidential_terms", r.stdout)
+        self.assertEqual(p.run("config", "--explain", "stage.sub").returncode, 3)
+
+    def test_explain_lists_every_setting(self):
+        out = self.project().run("config", "--explain").stdout
+        for key in ("language", "parties", "readonly", "registers"):
+            self.assertIn(f"\n{key}\n", "\n" + out)
+
+    def test_set_writes_after_checking(self):
+        p = self.project()
+        r = p.run("config", "--set", "facts.max_age_days=14")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("facts.max_age_days：30 → 14", r.stdout)
+        self.assertIn("已寫入", r.stdout)
+        self.assertEqual(self.saved(p)["facts"], {"max_age_days": 14})
+        r = p.run("config", "--set", 'parties.partner={"name": "範例夥伴", "role": "合作廠商"}', "--set", "stage=設計")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.saved(p)["parties"]["partner"]["role"], "合作廠商")
+        self.assertEqual(self.saved(p)["stage"], "設計")
+        self.assertEqual(p.run("--today", "2030-01-03", "lint").returncode, 0)
+
+    def test_dry_run_writes_nothing(self):
+        p = self.project()
+        before = p.read("archkit.json")
+        r = p.run("config", "--set", "stage=設計", "--dry-run")
+        self.assertIn("試跑，沒有寫入", r.stdout)
+        self.assertEqual(p.read("archkit.json"), before)
+
+    def test_append_and_unset(self):
+        p = self.project()
+        r = p.run("config", "--set", "confidential_terms+=新代號")
+        self.assertIn("加了 新代號", r.stdout)
+        self.assertEqual(self.saved(p)["confidential_terms"][-1], "新代號")
+        self.assertIn("已經有", p.run("config", "--set", "confidential_terms+=新代號").stdout)
+        p.run("config", "--set", "ignore+=drafts/*")
+        self.assertEqual(self.saved(p)["ignore"], ["archived/*", "templates/*", ".git/*", "drafts/*"])
+        p.run("config", "--set", "external_tools+=my_search")
+        self.assertEqual(self.saved(p)["external_tools"], ["my_search"])
+        self.assertIn("WebSearch", json.loads(p.run("config", "external_tools").stdout))
+        self.assertEqual(p.run("config", "--unset", "ignore").returncode, 0)
+        self.assertNotIn("ignore", self.saved(p))
+        self.assertEqual(p.run("config", "--unset", "language").returncode, 2)
+        self.assertEqual(p.run("config", "--set", "stage+=x").returncode, 2)
+
+    def test_refuses_what_archkit_does_not_read(self):
+        p = self.project()
+        before = p.read("archkit.json")
+        r = p.run("config", "--set", "parties.us.tier=2")
+        self.assertEqual(r.returncode, 3)
+        self.assertIn("不認得 parties.us.tier", r.stdout)
+        r = p.run("config", "--set", 'parties.vendor={"name": "範例原廠", "tier": 1}')
+        self.assertEqual(r.returncode, 3)
+        self.assertIn("不認得的欄位「tier」", r.stdout)
+        self.assertEqual(p.run("config", "--set", "my_note=x").returncode, 3)
+        self.assertEqual(p.read("archkit.json"), before)
+
+    def test_refuses_what_would_break(self):
+        docs = [{"id": "ask", "name": "提問單", "sharing": "external", "to": ["vendor"]}]
+        p = self.project(documents=docs)
+        before = p.read("archkit.json")
+        r = p.run("config", "--set", "facts.max_age_days=abc")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("facts.max_age_days 要是整數", r.stdout)
+        r = p.run("config", "--set", "stage=規劃")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("stage「規劃」不在", r.stdout)
+        r = p.run("config", "--unset", "parties.vendor")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("ask 的收件方「vendor」沒有定義", r.stdout)
+        self.assertEqual(p.read("archkit.json"), before)
+
+    def test_new_warnings_are_shown_but_do_not_block(self):
+        r = self.project().run("--today", "2030-01-09", "config", "--set", 'next={"date": "2030-01-05", "what": "啟動會議"}')
+        self.assertEqual(r.returncode, 0)
+        self.assertIn("會多出這些提醒", r.stdout)
+        self.assertIn("已經過了", r.stdout)
+
+    def test_set_can_repair_a_misshapen_config(self):
+        p = Project(config=dict(CONFIG, confidential_terms="範例銀行"))
+        self.assertEqual(p.run("status").returncode, 2)
+        r = p.run("config", "--set", 'confidential_terms=["範例銀行"]')
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(p.run("status").returncode, 0)
+
+
+NOTES = dict(CONFIG, registers={**CONFIG["registers"], "N": {
+    "path": "tracking/notes.tsv", "id": "N\\d{3}", "title": "note", "status": "status", "closed": ["失效"],
+    "default_status": "有效", "due": "until", "date": "since", "optional": True, "remind": True,
+}})
+NOTE_ROWS = "id\tnote\twhy\tsince\tuntil\tstatus\n"
+
+
+class NotesTest(unittest.TestCase):
+    def project(self):
+        return Project(config=NOTES, extra={"tracking/notes.tsv": NOTE_ROWS})
+
+    def test_add_fills_status_and_start_date(self):
+        p = self.project()
+        r = p.run("--today", "2030-03-10", "add", "N", "note=這週先不要寄東西給客戶", "until=2030-03-14")
+        self.assertEqual(r.stdout.strip(), "N001")
+        self.assertIn("N001\t這週先不要寄東西給客戶\t\t2030-03-10\t2030-03-14\t有效", p.read("tracking/notes.tsv"))
+
+    def test_expired_note_is_flagged_and_open_ended_note_is_not(self):
+        p = self.project()
+        p.run("--today", "2030-03-01", "add", "N", "note=窗口休假先找代理商", "until=2030-03-05")
+        p.run("--today", "2030-03-01", "add", "N", "note=客戶主管只看一頁摘要")
+        out = p.run("--today", "2030-03-10", "lint").stdout
+        self.assertIn("N：1 則過了到期日還標成有效（N001）", out)
+        self.assertNotIn("沒填期限", out.split("N：")[1])
+        p.run("set", "N001", "status=失效")
+        self.assertNotIn("過了到期日", p.run("--today", "2030-03-10", "lint").stdout)
+
+    def test_session_start_lists_active_notes(self):
+        p = self.project()
+        p.run("add", "N", "note=這週先不要寄東西給客戶", "until=2999-01-01")
+        p.run("add", "N", "note=已經過期的事", "until=2000-01-01")
+        p.run("add", "N", "note=不再算數的事", "status=失效")
+        out = p.run("brief", env={"CLAUDE_PROJECT_DIR": str(p.root)}).stdout
+        self.assertIn("目前有效的備忘（2 則）", out)
+        self.assertIn("- N001 這週先不要寄東西給客戶（到 2999-01-01）", out)
+        self.assertIn("- N002 已經過期的事（已過到期日，先確認還算不算數）", out)
+        self.assertNotIn("不再算數的事", out)
+        self.assertNotIn("N 還沒結", out)
+
+    def test_init_creates_the_notes_register(self):
+        with tempfile.TemporaryDirectory() as d:
+            subprocess.run([sys.executable, "-B", str(SCRIPT), "init"], cwd=d, capture_output=True, text=True)
+            self.assertEqual((Path(d) / "tracking/notes.tsv").read_text(encoding="utf-8"), NOTE_ROWS)
+
+
 class FactsTest(unittest.TestCase):
     def test_optional_register_may_be_missing(self):
         p = Project(config=FACTS)

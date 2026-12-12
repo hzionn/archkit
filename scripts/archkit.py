@@ -15,10 +15,14 @@
     archkit outbound [--to 代號] [路徑 ...]  外寄前檢查：有沒有內部用語、有沒有不能給收件方看的字眼
     archkit playbooks [名稱]      列出 playbook；給名稱就印出內容
     archkit config [key]         印出實際生效的設定（含預設值），例如 archkit config facts.max_age_days
+    archkit config --explain [key]   這個設定是什麼形狀、能不能加 key、改了會怎樣
+    archkit config --set key=值 [--dry-run]   改設定：先驗過再寫入；key+=值 是加進陣列；--unset key 是拿掉
     archkit brief                SessionStart hook 的入口：一行現況
     archkit guard                PreToolUse hook 的入口（從 stdin 讀 hook 的 JSON）
 """
 import argparse
+import copy
+import difflib
 import codecs
 import datetime
 import fnmatch
@@ -73,6 +77,11 @@ DEFAULT_CONFIG = {
             "path": "tracking/facts.tsv", "id": "F\\d{3}", "title": "claim",
             "date": "checked", "recheck": "checked", "optional": True,
         },
+        "N": {
+            "path": "tracking/notes.tsv", "id": "N\\d{3}", "title": "note",
+            "status": "status", "closed": ["失效"], "default_status": "有效",
+            "due": "until", "date": "since", "optional": True, "remind": True,
+        },
     },
     "links": [{"from": "Q", "col": "blocks", "to": "KD", "field": "關聯"}],
     "scan": ["**/*.md", "**/*.tsv"],
@@ -97,6 +106,7 @@ TEMPLATES = {
     "Q": "id\tto\ttopic\tquestion\twhy\tblocks\towner\tneed_by\task_at\tasked\tanswer\tstatus\n",
     "AI": "id\taction\towner\tdue\tsource\tstatus\tnote\n",
     "F": "id\tclaim\tverdict\tsource\tmaturity\tchecked\ttested\tused_in\tnote\n",
+    "N": "id\tnote\twhy\tsince\tuntil\tstatus\n",
     "KD": (
         "# 關鍵決策\n\n"
         "一個小節是一個「有兩種以上走法、選了就有後果」的選擇。還沒有答案的事放 questions.tsv，不放這裡。\n\n"
@@ -184,6 +194,38 @@ SCHEMA = {
 MERGE_KEYS = ("next", "writing", "facts", "tools", "diagrams", "outbound")
 TYPE_NAMES = {"str": "字串", "bool": "true 或 false", "int": "整數"}
 
+# 每個設定改了會影響什麼。archkit config --explain 印這個；新增欄位時這裡也要加（測試會查）。
+EFFECTS = {
+    "language": "skill 之後寫的文件與登記表用這個語言。既有的檔案不會跟著改。",
+    "stages": "階段的名稱與順序。stage 與每份文件的 stage 都要是這裡面的一個，改名要一起改；write-doc 的「各階段該寫哪些文件」是照預設七個階段寫的，改名後要自己對照。",
+    "stage": "status、開 session 的那一行、archkit docs 標成目前階段的文件都跟著變。階段往前另外記一筆決策。",
+    "next": "status 與開 session 的那一行顯示還有幾天；日期過了 lint 會提醒。",
+    "parties": "status 顯示的各方。文件的 to 與讀者的 party 要對得到這裡的代號，刪掉或改代號會讓 lint 報錯。us 與 customer 兩個代號固定。",
+    "parties.*.withhold": "archkit outbound 檢查給這一方的檔案時加查這些字眼，存檔後下一次檢查就生效。",
+    "vendors": "只是名單：status 會顯示，查證時用來決定找哪一家的官方來源。沒有指令會因為它擋下任何事。",
+    "history": "folders 時 skill 用版本資料夾留底、不提議 git；git 時用標籤。不會搬動既有的檔案。",
+    "readers": "write-doc 與 cold-reader 照這裡的描述寫與讀。文件的 readers 要對得到這裡的代號，刪掉或改代號會讓 lint 報錯。",
+    "writing": "write-doc 之後寫的內容照這裡的規則。既有的文件不會跟著改。",
+    "facts": "max_age_days 調小，事實登記表裡會有更多列被 lint 列為該重查。",
+    "tools": "只記用哪個工具，skill 照著選。工具本身要另外接上；寫了沒接的工具不會有作用。",
+    "diagrams": "draw-it 把圖與留底放到這些路徑。改路徑不會搬既有的檔案；留底的路徑建議同時加進 readonly。",
+    "state_file": "status 與 where-are-we 讀這個檔案當現況。舊檔案的內容不會被搬過去。",
+    "meetings_dir": "before-meeting、after-meeting 在這裡建會議資料夾。既有的會議資料夾不會被搬。",
+    "templates_dir": "write-doc 到這裡找公司範本。",
+    "registers": "沒列進來的登記表，指令就看不到。remind 是 true 的登記表（預設的備忘 N）每次開 session 都會把還有效的列印出來。改 path 或欄名是讓設定配合既有的檔案；改 id 的樣式會改變 lint 把哪些字當成編號。",
+    "links": "lint 檢查這兩份登記表互相對不對得上；status 用它算哪個決策被最多問題卡住。",
+    "scan": "lint 只在這些檔案裡找不存在的編號與不該出現的用語。",
+    "ignore": "預設不掃 archived、templates、.git；自己寫的話，這三個要再列一次。",
+    "ignore_refs": "列在這裡的字不會被 lint 當成編號。",
+    "terminology": "加一條就掃整個專案（唯讀範圍除外），既有檔案裡出現的每一處都會變成 lint 的提醒。",
+    "documents": "archkit docs、lint、outbound 都讀這份清單。改 output 會影響「內部文件放進外寄範圍」的檢查；改 to 會改變 outbound 加查哪一方的字眼。",
+    "playbooks": "playbook skill 讀這裡列的幾份。列了找不到的名稱 lint 會報錯。",
+    "outbound": "paths 決定 archkit outbound 預設掃哪裡，也決定文件的產出算不算放對地方；internal_terms 對所有收件方都查，清空的話 outbound 會拒絕判定通過。",
+    "confidential_terms": "存檔後下一次工具呼叫就生效：對外查詢帶到任何一個就被擋。太短或太常見的詞會擋到正常的查詢。",
+    "external_tools": "工具名稱含這些字串的都算對外查詢，會被保密詞檢查。預設的幾個拿不掉。",
+    "readonly": "存檔後下一次工具呼叫就生效：符合的既有檔案不能改，新增檔案可以。把還在編輯的路徑放進來會擋到自己。",
+}
+
 
 # ---------- 設定 ----------
 
@@ -197,7 +239,11 @@ def find_root(start):
 
 def load_config(root, config_path=None):
     path = Path(config_path) if config_path else root / CONFIG_NAME
-    user = json.loads(path.read_text(encoding="utf-8-sig"))
+    return build_config(json.loads(path.read_text(encoding="utf-8-sig")))
+
+
+def build_config(user):
+    """使用者寫的設定 → 實際生效的設定（補上預設值），形狀檢查的結果放在 _shape。"""
     if not isinstance(user, dict):
         raise ValueError("最外層要是一個物件")
     errs, warns = [], []
@@ -420,12 +466,15 @@ def lint_registers(cfg, root, today, regs):
                 warns.append(f"{key}：編號跳號，缺 {missing[:8]}{'…' if len(missing) > 8 else ''}")
         open_rows = reg.open_rows()
         for role, label in (("owner", "負責人"), ("due", "期限")):
-            if reg.spec.get(role) and open_rows:
+            if reg.spec.get(role) and open_rows and not reg.spec.get("remind"):
                 empty = [r["_id"] for r in open_rows if not reg.val(r, role)]
                 if empty:
                     warns.append(f"{key}：{len(empty)}/{len(open_rows)} 列還沒結、也沒填{label}")
         late = overdue_rows(reg, today)
-        if late:
+        if late and reg.spec.get("remind"):
+            ids = "、".join(r["_id"] for _, r in late[:5])
+            warns.append(f"{key}：{len(late)} 則過了到期日還標成有效（{ids}）。確認還算不算數：不算就標失效，還算就改到期日")
+        elif late:
             warns.append(f"{key}：{len(late)} 列逾期（最早 {late[0][0]} 的 {late[0][1]['_id']}）")
         if reg.spec.get("recheck") and reg.rows:
             max_age = cfg["facts"]["max_age_days"]
@@ -701,12 +750,19 @@ def cmd_brief():
     bits = [f"階段 {cfg.get('stage') or '沒填'}"]
     if next_line(cfg, today):
         bits.append(f"下一個時間點 {next_line(cfg, today)}")
-    broken = False
+    broken, notes = False, []
     for key, reg in regs.items():
         broken = broken or bool(reg.problems)
         if not reg.tracks_status():
             continue
         open_rows = reg.open_rows()
+        if reg.spec.get("remind"):  # 備忘：還有效的每一則都印出來，這就是專案的記憶
+            for r in open_rows:
+                until = reg.val(r, "due")
+                d = parse_date(until)
+                tail = "（已過到期日，先確認還算不算數）" if d and d < today else f"（到 {until}）" if until else ""
+                notes.append(f"- {r['_id']} {reg.val(r, 'title')[:120]}{tail}")
+            continue
         extra = []
         unasked = [r for r in open_rows if reg.val(r, "status") in reg.spec.get("unasked", [])]
         if unasked:
@@ -718,6 +774,12 @@ def cmd_brief():
     if broken:
         bits.append("登記表讀檔有問題，跑 archkit lint")
     print("archkit｜" + "｜".join(bits) + "。要看細節跑 archkit status。")
+    if notes:
+        print(f"這個專案目前有效的備忘（{len(notes)} 則）：")
+        for line in notes[:12]:
+            print(line)
+        if len(notes) > 12:
+            print(f"…還有 {len(notes) - 12} 則，跑 archkit open N")
     return 0
 
 
@@ -835,8 +897,9 @@ def cmd_add(cfg, root, args):
         return 2
     values[id_col] = ids[0]
     status_col, date_col = reg.spec.get("status"), reg.spec.get("date")
-    if status_col and status_col not in values and reg.spec.get("unasked"):
-        values[status_col] = reg.spec["unasked"][0]
+    first = reg.spec.get("default_status") or (reg.spec.get("unasked") or [""])[0]
+    if status_col and status_col not in values and first:
+        values[status_col] = first
     if date_col and date_col in header and date_col not in values:
         values[date_col] = str(args.today)
     lines.append("\t".join(values.get(h, "") for h in header))
@@ -1094,7 +1157,234 @@ def cmd_playbooks(cfg, root, args):
     return 0
 
 
+def dig(value, parts):
+    """沿著路徑往下取值。回傳 (有沒有, 值)。"""
+    for part in parts:
+        if isinstance(value, dict) and part in value:
+            value = value[part]
+        elif isinstance(value, list) and part.isdigit() and int(part) < len(value):
+            value = value[int(part)]
+        else:
+            return False, None
+    return True, value
+
+
+def spec_at(parts):
+    """沿著 SCHEMA 走到某個設定路徑。回傳 (形狀, 查 EFFECTS 用的路徑, 問題)。形狀是 None 代表那一塊不檢查。"""
+    def obj(spec):
+        return next((a for a in spec if isinstance(a, dict)), spec[0]) if isinstance(spec, tuple) else spec
+
+    spec, walked, pattern = SCHEMA, [], []
+    for part in parts:
+        spec = obj(spec)
+        if isinstance(spec, list):
+            spec = obj(spec[0])
+            if part.isdigit():
+                walked.append(part)
+                continue
+        if spec is None:
+            return None, pattern, None
+        here = ".".join(walked) or CONFIG_NAME
+        if not isinstance(spec, dict):
+            return None, pattern, f"{here} 是{TYPE_NAMES.get(spec, '一個值')}，底下沒有欄位。"
+        if part in spec:
+            spec = spec[part]
+            pattern.append(part)
+        elif "*" in spec:
+            spec = spec["*"]
+            pattern.append("*")
+        else:
+            near = difflib.get_close_matches(part, list(spec), n=1)
+            guess = f"是不是要寫 {near[0]}？" if near else ""
+            return None, pattern, f"archkit 不認得 {'.'.join(walked + [part])}：{here} 只認 {'、'.join(spec)}。{guess}寫進去也不會有指令或 skill 讀它。"
+        walked.append(part)
+    return spec, pattern, None
+
+
+def describe(spec):
+    if spec is None:
+        return "沒有固定形狀，由讀它的指令決定認哪些欄位"
+    if isinstance(spec, str):
+        return TYPE_NAMES[spec]
+    if isinstance(spec, list):
+        return "陣列，可以任意增減；每一項是" + describe(spec[0])
+    if isinstance(spec, tuple):
+        return " 或 ".join(describe(a) for a in spec)
+    named = [k for k in spec if k != "*"]
+    if "*" in spec:
+        fixed = f"（{'、'.join(named)} 有固定用途）" if named else ""
+        return f"物件，key 自己取、幾個都可以{fixed}；每一個是" + describe(spec["*"])
+    return f"物件，只認這幾個 key：{'、'.join(named)}"
+
+
+def merge_rule(top):
+    if top in MERGE_KEYS:
+        return f"{top} 只寫其中幾個 key 時，其餘沿用預設值"
+    if top == "external_tools":
+        return "你寫的會加在預設清單後面，預設的拿不掉"
+    return f"{top} 有寫就整個取代預設值，不會合併"
+
+
+def effect_of(pattern):
+    for n in range(len(pattern), 0, -1):
+        hit = EFFECTS.get(".".join(pattern[:n]))
+        if hit:
+            return hit
+    return ""
+
+
+def show(value, limit=160):
+    text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+    return text if len(text) <= limit else text[:limit] + "…"
+
+
+def config_explain(cfg, key):
+    if not key:
+        for top, spec in SCHEMA.items():
+            print(f"{top}\n  形狀：{describe(spec)}\n  合併：{merge_rule(top)}\n  改了會怎樣：{EFFECTS.get(top, '')}")
+        return 0
+    parts = key.split(".")
+    spec, pattern, problem = spec_at(parts)
+    if problem:
+        print(problem)
+        return 3
+    print(key)
+    print(f"  形狀：{describe(spec)}")
+    found, default = dig(DEFAULT_CONFIG, parts)
+    if found:
+        print(f"  預設：{show(default)}")
+    found, now = dig({k: v for k, v in cfg.items() if not k.startswith('_')}, parts)
+    print(f"  現在：{show(now) if found else '（還沒有）'}")
+    print(f"  合併：{merge_rule(parts[0])}")
+    if effect_of(pattern):
+        print(f"  改了會怎樣：{effect_of(pattern)}")
+    return 0
+
+
+def config_change(cfg, root, args):
+    """改 archkit.json：先在副本上改、驗過，沒有新的錯誤才寫入。回傳碼 1 是會弄壞，3 是設定表達不了。"""
+    path = Path(args.config) if args.config else root / CONFIG_NAME
+    user = json.loads(path.read_text(encoding="utf-8-sig"))
+    new = copy.deepcopy(user)
+    changed = []
+    for item in args.set:
+        m = re.match(r"^([^=+\s]+)\s*(\+?=)(.*)$", item, re.S)
+        if not m:
+            print(f"「{item}」看不懂。寫成 key=值，或 key+=值（加進陣列）。", file=sys.stderr)
+            return 2
+        key, op, raw = m.group(1), m.group(2), m.group(3)
+        try:
+            value = json.loads(raw)
+        except ValueError:
+            value = raw
+        parts = key.split(".")
+        spec, pattern, problem = spec_at(parts)
+        if problem:
+            print(problem)
+            return 3
+        if op == "+=" and spec is not None and not isinstance(spec, list):
+            print(f"{key} 不是陣列，不能用 +=。", file=sys.stderr)
+            return 2
+        node = new
+        for part in parts[:-1]:
+            if isinstance(node, list) and part.isdigit() and int(part) < len(node):
+                node = node[int(part)]
+            elif isinstance(node, dict):
+                node = node.setdefault(part, {})
+            else:
+                print(f"{key}：走不到這個位置，{part} 的上一層不是物件。", file=sys.stderr)
+                return 2
+        last = parts[-1]
+        if isinstance(node, list):
+            if not (last.isdigit() and int(last) < len(node)):
+                print(f"{key}：陣列裡沒有第 {last} 項。要加一項用 +=。", file=sys.stderr)
+                return 2
+            last = int(last)
+        elif not isinstance(node, dict):
+            print(f"{key}：上一層不是物件。", file=sys.stderr)
+            return 2
+        if op == "+=":
+            current = node.get(last) if isinstance(node, dict) else node[last]
+            if current is None:
+                # 沒寫過的陣列：從實際生效的值開始加（對外工具除外，它本來就是追加）
+                found, eff = dig(cfg, parts)
+                current = list(eff) if found and isinstance(eff, list) and parts != ["external_tools"] else []
+            if not isinstance(current, list):
+                print(f"{key} 不是陣列，不能用 +=。", file=sys.stderr)
+                return 2
+            if value in current:
+                print(f"{key} 裡已經有 {show(value)}，沒有改。")
+                continue
+            node[last] = current + [value]
+        else:
+            node[last] = value
+        changed.append((parts, pattern))
+    for key in args.unset:
+        parts = key.split(".")
+        found, _ = dig(new, parts[:-1])
+        parent = dig(new, parts[:-1])[1] if found else None
+        if not isinstance(parent, dict) or parts[-1] not in parent:
+            print(f"{CONFIG_NAME} 裡沒有寫 {key}（現在用的是預設值），沒有東西可以拿掉。", file=sys.stderr)
+            return 2
+        del parent[parts[-1]]
+        changed.append((parts, spec_at(parts)[1]))
+    if not changed:
+        return 0
+
+    before, after = cfg, build_config(new)
+    new_errs = [e for e in after["_shape"][0] if e not in before["_shape"][0]]
+    unknown = [w for w in after["_shape"][1] if w not in before["_shape"][1]]
+    if new_errs:
+        print("沒有寫入。這樣改，設定的形狀會不對：")
+        for e in new_errs:
+            print("  " + e)
+        return 1
+    if unknown:
+        print("沒有寫入。值裡面有 archkit 不認得的欄位，寫進去也不會有指令或 skill 讀它：")
+        for w in unknown:
+            print("  " + w)
+        return 3
+    new_warns = []
+    if not after["_shape"][0]:
+        be, bw = lint_config(before, root, args.today) if not before["_shape"][0] else ([], [])
+        ae, aw = lint_config(after, root, args.today)
+        broke = [e for e in ae if e not in be]
+        if broke:
+            print("沒有寫入。這樣改會多出這些錯誤：")
+            for e in broke:
+                print("  " + e)
+            return 1
+        new_warns = [w for w in aw if w not in bw]
+
+    clean = lambda c: {k: v for k, v in c.items() if not k.startswith("_")}
+    for parts, pattern in changed:
+        was, now = dig(clean(before), parts), dig(clean(after), parts)
+        if was[0] and now[0] and isinstance(was[1], list) and isinstance(now[1], list):
+            added = [x for x in now[1] if x not in was[1]]
+            gone = [x for x in was[1] if x not in now[1]]
+            bits = ["加了 " + "、".join(show(x) for x in added)] * bool(added) + ["拿掉 " + "、".join(show(x) for x in gone)] * bool(gone)
+            print(f"{'.'.join(parts)}：{'；'.join(bits) or '順序變了'}（共 {len(now[1])} 項）")
+        else:
+            print(f"{'.'.join(parts)}：{show(was[1]) if was[0] else '（沒有）'} → {show(now[1]) if now[0] else '（沒有）'}")
+        if effect_of(pattern):
+            print(f"  改了會怎樣：{effect_of(pattern)}")
+    if new_warns:
+        print("會多出這些提醒：")
+        for w in new_warns:
+            print("  " + w)
+    if args.dry_run:
+        print("試跑，沒有寫入。")
+        return 0
+    path.write_text(json.dumps(new, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(f"已寫入 {path.name}。")
+    return 0
+
+
 def cmd_config(cfg, root, args):
+    if args.set or args.unset:
+        return config_change(cfg, root, args)
+    if args.explain:
+        return config_explain(cfg, args.key)
     value = {k: v for k, v in cfg.items() if not k.startswith("_")}
     for part in (args.key.split(".") if args.key else []):
         if not isinstance(value, dict) or part not in value:
@@ -1248,6 +1538,10 @@ def main():
     p.add_argument("name", nargs="?")
     p = sub.add_parser("config", help="印出實際生效的設定")
     p.add_argument("key", nargs="?", help="只看某一項，例如 facts.max_age_days")
+    p.add_argument("--explain", action="store_true", help="這個設定是什麼形狀、能不能加 key、改了會怎樣")
+    p.add_argument("--set", action="append", default=[], metavar="key=值", help="改設定，驗過才寫入。值是 JSON，不是 JSON 就當字串；key+=值 是加進陣列")
+    p.add_argument("--unset", action="append", default=[], metavar="key", help="把這一項從設定檔拿掉，回到預設值")
+    p.add_argument("--dry-run", action="store_true", help="只顯示會怎樣，不寫入")
     args = ap.parse_args()
 
     if args.cmd == "init":
@@ -1264,7 +1558,8 @@ def main():
     except ValueError as e:
         print(f"{CONFIG_NAME} 讀不了：{e}", file=sys.stderr)
         return 2
-    if cfg["_shape"][0] and args.cmd != "lint":  # 形狀不對的設定只讓 lint 跑，由它把問題列出來
+    fixing = args.cmd == "config" and (args.explain or args.set or args.unset)
+    if cfg["_shape"][0] and args.cmd != "lint" and not fixing:  # 形狀不對的設定只讓 lint 與修設定的指令跑
         print(f"{CONFIG_NAME} 有問題，先修好：", file=sys.stderr)
         for e in cfg["_shape"][0]:
             print("  " + e, file=sys.stderr)

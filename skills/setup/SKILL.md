@@ -1,6 +1,6 @@
 ---
 name: setup
-description: 把一個專案資料夾接上 archkit：新案子從零開，或把既有的資料夾對應過來、調整結構、補設定。使用者說「開一個新案子」「把這個專案設定起來」「setup archkit」「幫我整理資料夾結構」「改一下專案設定」，或其他 archkit skill 發現專案沒有 archkit.json 時用。
+description: 把一個專案資料夾接上 archkit：新案子從零開，或把既有的資料夾對應過來、調整結構、補設定。使用者說「開一個新案子」「把這個專案設定起來」「setup archkit」「幫我整理資料夾結構」，或其他 archkit skill 發現專案沒有 archkit.json 時用。
 ---
 
 # 把專案接上 archkit
@@ -97,6 +97,7 @@ archkit 裝在專案資料夾外面。專案裡只會多三樣：`archkit.json`�
 - 會議決議、新問題、會後事項先進登記表（`archkit add`、`archkit set`），再改文件和圖。改完跑 `archkit lint`。
 - 只有 `<outbound.paths>` 裡的東西可以外寄，寄之前跑 `archkit outbound --to <收件方的代號>`。
 - 公司範本在 `<templates_dir>/`，範本本身不改。
+- 一段時間內有效的事（這週先不要…、到月底前先…）記成備忘：`archkit add N note="…" until=YYYY-MM-DD`，不寫進 `archkit.json`。過了到期日的備忘，照做之前先確認還算不算數。
 ```
 
 ## 5. 驗
@@ -113,7 +114,7 @@ archkit 裝在專案資料夾外面。專案裡只會多三樣：`archkit.json`�
 
 ## 狀態變了的時候
 
-階段往前、下一個時間點換了、文件出了新版、換了工具：改 `archkit.json` 對應的欄位，跑 `archkit lint`。階段改變另外記一筆決策。
+階段往前、下一個時間點換了、多了一方、文件出了新版、換了工具：用 remember skill 改，它會先驗過再寫入。只是一段時間內有效的事，它會記成有到期日的備忘，不寫進設定。
 
 ## 回報
 
