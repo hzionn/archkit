@@ -39,10 +39,11 @@ description: 開完會之後，把筆記、逐字稿或口述整理成登記表�
 
 1. 讀材料，分出上面五種。
 2. 把要動的東西列成一張表給使用者看：新增哪些列；改哪些列的哪一欄，從什麼改成什麼。等使用者說好。
-3. 寫進登記表。TSV 與既有 Markdown 欄位都用指令寫，編號、欄數、日期格式與 `Q ↔ KD` 雙向關聯由指令處理：
-   - 新增：`archkit add Q to=客戶 question="……" blocks=KD-03`，會印出新編號並自動同步 `KD-03` 的關聯欄。
-   - 修改：`archkit set Q012 status=answered answer="口頭：……"` 或 `archkit set KD-03 狀態="已定案"`，會印出改了什麼。
-   - 只有在 Markdown 登記表（關鍵決策）**新增全新一節**時才直接編輯檔案。
+3. 寫進登記表，一律用指令：編號與欄數由指令處理；設定裡有關聯（`archkit config links`）的欄位，指令會把另一份登記表對應的那一欄一起改好。
+   - 新增：`archkit add Q to=客戶 question="……" blocks=KD-03`，會印出新編號與同步了哪一項。
+   - 修改：`archkit set Q012 status=answered answer="口頭：……"`；Markdown 的登記表一樣，`archkit set KD-03 狀態="已定案"`。會印出改了什麼。
+   - 期限還沒定就寫「待定」或留空，定了再用 `archkit set` 補成 `YYYY-MM-DD`。
+   - Markdown 的登記表要加新的一節時，直接編輯檔案。
 4. 在 `<meetings_dir>/<YYYY-MM-DD>_<名稱>/README.md` 記下：日期、與會者（角色）、決議對應的編號、會後事項對應的編號、原始材料放在哪裡。
 5. 跑 `archkit lint`，修到零錯誤。
 6. 列出因這場會議而過期的東西：哪份文件的哪一段、哪張圖，現在跟新的決議對不上。列出來就好，什麼時候改由使用者決定。

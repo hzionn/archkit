@@ -12,9 +12,34 @@ from .config import find_root, load_config, matches
 from .schema import CONFIG_NAME, DEFAULT_CONFIG
 
 WRITE_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
-NET_CMD_RE = re.compile(
-    r"(?:^|[\n;&|(`]|&&|\|\|)\s*(?:[A-Za-z_]\w*=\S+\s+)*(?:env\s+|sudo\s+)*(?:curl|wget|gh|glab|az|aws|gcloud|http|https)\b"
-)
+NET_CMDS = {"curl", "wget", "gh", "glab", "az", "aws", "gcloud", "http", "https"}
+# 站在指令前面、後面才是真正要跑的程式
+PREFIX_WORDS = set("sudo env command builtin exec time nohup nice eval".split())
+PREFIX_WORDS |= set("sh bash dash zsh do then else elif if while until { } !".split())
+SEGMENT_RE = re.compile(r"[\n;&|(`]+")
+ASSIGN_RE = re.compile(r"[A-Za-z_]\w*=")
+
+
+def runs_net_command(command):
+    """Bash 指令裡有沒有連外的程式站在指令的位置上；引號裡的參數與網址不算。
+
+    一段一段拆字來看，不用一條大正則：每次 Bash 都會跑，指令再長也要是線性時間。"""
+    for segment in SEGMENT_RE.split(command):
+        words = segment.split()
+        for i, word in enumerate(words):
+            if i and (words[i - 1].startswith("-") or words[i - 1] == "eval"):
+                word = word.lstrip("\"'")  # sh -c 'curl …'
+            name = word.rsplit("/", 1)[-1]
+            name = name[:-4] if name.endswith(".exe") else name
+            if name in NET_CMDS:
+                return True
+            if name == "xargs":
+                return any(w.rsplit("/", 1)[-1] in NET_CMDS for w in words[i + 1 :])
+            if not (
+                name in PREFIX_WORDS or word.startswith("-") or ASSIGN_RE.match(word)
+            ):
+                break
+    return False
 
 
 def cmd_guard():
@@ -46,9 +71,7 @@ def cmd_guard():
     is_internal = not external and any(
         p in tool for p in (cfg or {}).get("internal_tools", []) if p
     )
-    bash_external = tool == "Bash" and bool(
-        NET_CMD_RE.search(str(inp.get("command") or ""))
-    )
+    bash_external = tool == "Bash" and runs_net_command(str(inp.get("command") or ""))
     is_external = bash_external or (
         not is_internal
         and (

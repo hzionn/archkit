@@ -92,7 +92,7 @@ class Project:
         return subprocess.run(
             [sys.executable, "-B", str(SCRIPT), *args],
             cwd=self.root,
-            input=stdin,
+            input=stdin or "",  # 不繼承外面的 stdin，讀 stdin 的指令才不會卡住
             capture_output=True,
             text=True,
             env={"PATH": "/usr/bin:/bin", **(env or {})},

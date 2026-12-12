@@ -186,7 +186,7 @@ archkit 不內建這些工具，只記這個專案用哪一個。臨時的簡單
 | `unasked` | | 哪些狀態值算「還沒問出去」。`archkit add` 沒指定狀態時用第一個 |
 | `to` | | 對象欄（要問誰） |
 | `owner` | | 負責人欄 |
-| `due` | | 期限欄，值須以 `YYYY-MM-DD` 開頭才會納入逾期計算 |
+| `due` | | 期限欄，值須以 `YYYY-MM-DD` 開頭才會納入逾期計算；還沒定可以寫「待定」這類文字 |
 | `date` | | 日期欄。`status` 會列出最近五筆；`archkit add` 沒指定日期時自動填今天 |
 | `recheck` | | 查證日期欄。超過 `facts.max_age_days` 天或未填日期的項目，`lint` 會提醒 |
 | `optional` | | 設為 `true` 時，檔案不存在不算錯誤 |

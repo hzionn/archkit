@@ -1,4 +1,4 @@
-"""登記表：讀 TSV 與 Markdown 兩種格式、算哪些列還沒結、編號、寫回 TSV。"""
+"""登記表：讀 TSV 與 Markdown 兩種格式、算哪些列還沒結、編號、寫回檔案。"""
 
 import codecs
 import datetime
@@ -6,6 +6,8 @@ import os
 import re
 import tempfile
 from collections import defaultdict
+
+MD_FIELD_RE = re.compile(r"^(- \*\*(.+?)\*\*\s*[：:]\s*)(.*)$")
 
 
 def md_body_lines(lines):
@@ -76,7 +78,6 @@ class Register:
         level = len(head.strip())
         start = re.compile(r"^%s(%s)\s*(.*)$" % (re.escape(head), self.spec["id"]))
         other_heading = re.compile(r"^#{1,%d}\s" % level)
-        field = re.compile(r"^- \*\*(.+?)\*\*\s*[：:]\s*(.*)$")
         cur = None
         for n, line in md_body_lines(lines):
             m = start.match(line)
@@ -86,9 +87,9 @@ class Register:
             elif other_heading.match(line):
                 cur = None
             elif cur is not None:
-                f = field.match(line)
+                f = MD_FIELD_RE.match(line)
                 if f:
-                    cur[f.group(1)] = f.group(2).strip()
+                    cur[f.group(2)] = f.group(3).strip()
 
     def val(self, row, role):
         col = self.spec.get(role)
@@ -208,3 +209,50 @@ def tsv_register(regs, key):
     if not reg.path.is_file():
         raise ValueError(f"{reg.spec['path']} 還沒建立，先跑 archkit init")
     return reg
+
+
+def write_md_fields(reg, rid, values, create=False):
+    """改 Markdown 登記表裡 rid 那一節的欄位，回傳 {欄: 舊值}。
+
+    找欄位的規則跟讀的時候一樣（略過程式碼區塊與註解）。
+    create 為真時，那一節沒有的欄位補在最後一個欄位後面。"""
+    lines, nl, bom = read_tsv_raw(reg.path)
+    head = reg.spec.get("heading", "### ")
+    start = re.compile(r"^%s(%s)\s*(.*)$" % (re.escape(head), reg.spec["id"]))
+    other_heading = re.compile(r"^#{1,%d}\s" % len(head.strip()))
+    sections, cur = [], None  # 每一節：(標題在第幾行, {欄: (行, 前綴, 舊值, 行尾註解)})
+    for n, line in md_body_lines(lines):
+        m = start.match(line)
+        if m:
+            cur = (n - 1, {}) if m.group(1) == rid else None
+            if cur is not None:
+                sections.append(cur)
+        elif other_heading.match(line):
+            cur = None
+        elif cur is not None:
+            f = MD_FIELD_RE.match(line)
+            if f:
+                tail = lines[n - 1][len(line) :]
+                cur[1][f.group(2)] = (n - 1, f.group(1), f.group(3).strip(), tail)
+    if len(sections) != 1:
+        raise ValueError(
+            f"{reg.spec['path']} 裡 {rid} 有 {len(sections)} 節，要剛好一節才改"
+        )
+    heading_at, loc = sections[0]
+    missing = [k for k in values if k not in loc]
+    if missing and not create:
+        raise ValueError(
+            f"{reg.spec['path']} 的 {rid} 裡沒有「{missing[0]}」這一欄，"
+            f"有的是：{'、'.join(loc) or '（沒有欄位）'}"
+        )
+    old = {k: "" for k in missing}
+    for k, v in values.items():
+        if k in loc:
+            at, prefix, old[k], tail = loc[k]
+            lines[at] = prefix + v + (" " + tail if tail else "")
+    if missing:
+        at = max((x[0] for x in loc.values()), default=heading_at)
+        added = [f"- **{k}**：{values[k]}" for k in missing]
+        lines[at + 1 : at + 1] = added if loc else ["", *added]
+    write_tsv_raw(reg.path, lines, nl, bom)
+    return old

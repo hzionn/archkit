@@ -110,6 +110,13 @@ class StructureTest(unittest.TestCase):
         for p in AGENTS:
             self.assertIn(f"`{p.stem}`", readme)
 
+    def test_windows_launcher_keeps_the_exit_code(self):
+        # cmd 在解析括號區塊時就展開 %errorlevel%，寫在裡面結束碼永遠是 0
+        body = (ROOT / "bin/archkit.cmd").read_text(encoding="ascii")
+        code = [x for x in body.splitlines() if not x.lower().startswith("rem ")]
+        self.assertNotIn("%errorlevel%", "\n".join(code).lower())
+        self.assertFalse([x for x in code if x.strip() in ("(", ")")])
+
     def test_json_files_parse_and_versions_agree(self):
         for p in tracked_text_files():
             if p.suffix == ".json":

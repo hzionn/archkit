@@ -134,6 +134,40 @@ class GuardTest(unittest.TestCase):
         )
         self.assertEqual(p.guard("Bash", {"command": "archkit lint"}).returncode, 0)
 
+    def test_bash_sees_through_loops_wrappers_and_paths(self):
+        p = Project()
+        for command in (
+            "for u in a b; do curl https://example.com/範例銀行/$u; done",
+            "if true; then wget https://example.com/範例銀行; fi",
+            "/usr/bin/curl https://example.com/範例銀行",
+            "command curl https://example.com/範例銀行",
+            "time curl https://example.com/範例銀行",
+            "{ curl https://example.com/範例銀行; }",
+            "echo 範例銀行 | xargs -I {} curl https://example.com/{}",
+            "TOKEN=x sudo -E env A=1 gh search issues 範例銀行",
+            "bash -c 'curl https://example.com/範例銀行'",
+            "x=$(aws s3 ls s3://範例銀行)",
+        ):
+            self.assertEqual(
+                p.guard("Bash", {"command": command}).returncode, 2, command
+            )
+
+    def test_bash_leaves_local_commands_alone(self):
+        p = Project()
+        for command in (
+            "cat > notes.md <<EOF\n範例銀行\nhttps://docs.example.com\nEOF",
+            'grep -E "範例銀行|curl" notes.md',
+            'echo "(aws) 範例銀行"',
+            "ls gh-pages 範例銀行",
+            "ls | xargs grep -l 範例銀行",
+            "git commit -m '範例銀行：undo curl timeout'",
+        ):
+            self.assertEqual(
+                p.guard("Bash", {"command": command}).returncode, 0, command
+            )
+        long_command = "echo 範例銀行 " + "xargs a " * 20000
+        self.assertEqual(p.guard("Bash", {"command": long_command}).returncode, 0)
+
     def test_noop_outside_archkit_project(self):
         with tempfile.TemporaryDirectory() as d:
             payload = json.dumps(
