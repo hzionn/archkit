@@ -1,5 +1,6 @@
 .DS_Store
 __pycache__/
+.ruff_cache/
 *.pyc
 # 私有的 profile 與任何本機設定都不進版控
 private/

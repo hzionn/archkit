@@ -53,16 +53,40 @@
 
 ## 改指令與 hook
 
-- `scripts/archkit.py` 只用 Python 標準函式庫，維持單一檔案。
+- 只用 Python 標準函式庫。`scripts/archkit.py` 是進入點，程式在 `scripts/archkit_lib/`，一個模組管一件事：
+
+  | 模組 | 管什麼 |
+  | --- | --- |
+  | `schema` | 設定的資料表：預設值、形狀、改了會怎樣、起手設定。只有資料 |
+  | `config` | 找專案、讀設定、檢查形狀 |
+  | `registers` | 讀寫登記表 |
+  | `lint` | `archkit lint` |
+  | `status` | `status`、`open`、`next-id`、SessionStart 的 `brief` |
+  | `write` | `add`、`set` |
+  | `documents`、`outbound`、`playbooks`、`settings`、`init` | 各自同名的指令（`settings` 是 `archkit config`） |
+  | `guard` | PreToolUse hook |
+  | `cli` | 參數與分派 |
+
+- 新指令開新模組，在 `cli` 接上。模組之間只能單向相依；`schema`、`config`、`registers` 是底層，不依賴指令的模組。
+- 兩個 hook 的入口直接在 `scripts/archkit.py` 分派，只載入自己需要的模組。`guard` 只能用到 `config` 與 `schema`。
+- 檔案有長度上限（`tests/test_repo.py` 的 `SizeTest`）：Python 模組 300 行、`SKILL.md` 120 行。超過就拆，不調高上限。行數以 `ruff format` 排版之後為準。排版用 ruff 的預設值；`ruff.toml` 只多開 import 排序的檢查。
 - 登記表的檔名、欄名、狀態值都從 `archkit.json` 讀，不寫死在程式裡。
 - `archkit init` 寫進專案的只有 `STARTER_CONFIG`。新的設定欄位預設要能讓舊專案照常運作。
-- 新增設定欄位要改五個地方：`DEFAULT_CONFIG`、`SCHEMA`、`EFFECTS`（改了會怎樣，`archkit config --explain` 印的就是它）、`docs/config.md`、讀它的 skill 或指令。成組的設定要能只寫其中幾個 key，就加進 `MERGE_KEYS`。
+- 新增設定欄位要改五個地方：`schema.py` 的 `DEFAULT_CONFIG`、`SCHEMA`、`EFFECTS`（改了會怎樣，`archkit config --explain` 印的就是它），加上 `docs/config.md` 與讀它的 skill 或指令。成組的設定要能只寫其中幾個 key，就加進 `MERGE_KEYS`。
 - hook 在沒有 `archkit.json` 的專案裡必須什麼都不做、什麼都不印。
 - hook 自己出錯時放行，唯一的例外是對外查詢：設定檔讀不了就擋下。
 - 每個新指令、每條新檢查都要有測試。
 - 設定欄位有增減，同步改 `docs/config.md` 與 `examples/archkit.example.json`。
 
 ## 改完要跑
+
+```bash
+ruff check --fix scripts tests
+```
+
+```bash
+ruff format scripts tests
+```
 
 ```bash
 python3 -m unittest discover -s tests
@@ -72,7 +96,9 @@ python3 -m unittest discover -s tests
 claude plugin validate .
 ```
 
-`tests/test_repo.py` 會檢查：每個 skill 的 `name` 與資料夾同名、連結指到的檔案存在、playbook 的格式、README 列的 skill 與 playbook 跟實際的一致、denylist。
+`tests/test_repo.py` 會檢查：每個 skill 的 `name` 與資料夾同名、連結指到的檔案存在、playbook 的格式、README 列的 skill 與 playbook 跟實際的一致、檔案長度、模組的相依方向、只用標準函式庫、denylist。
+
+測試依範圍分檔（`test_lint`、`test_commands`、`test_documents`、`test_config`、`test_outbound`、`test_guard`），共用的小專案在 `tests/support.py`。
 
 ## 版本
 

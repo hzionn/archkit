@@ -4,7 +4,7 @@
 
 不分哪一朵雲、哪個產業、哪一類案子。特定類型案子的經驗放在 playbook，要用才掛。
 
-目前是 0.3.0。
+目前是 0.3.1。
 
 ## 裡面有什麼
 
@@ -214,6 +214,8 @@ git config core.hooksPath .githooks
 ```
 
 測試會檢查 repo 的結構，也會拿 `private/denylist.txt`（不進版控，一行一個詞）裡的詞掃過所有檔案。把不能出現在這個 repo 的名字寫在那裡。
+
+程式在 `scripts/archkit_lib/`，一個模組管一件事（`scripts/archkit.py` 只是進入點）；測試依範圍分檔。檔案有長度上限，超過測試會擋，該拆就拆。
 
 在這個 repo 工作的規則見 [CLAUDE.md](CLAUDE.md)，改了什麼見 [CHANGELOG.md](CHANGELOG.md)。
 

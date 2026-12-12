@@ -1,5 +1,15 @@
 # 改了什麼
 
+## 0.3.1
+
+整理結構，指令與 hook 的行為不變：
+
+- `scripts/archkit.py` 從一支 1576 行的程式拆成進入點加 `scripts/archkit_lib/` 的 13 個模組，一個模組管一件事。兩個 hook 只載入自己需要的模組。
+- 測試依範圍拆成六個檔，共用的小專案搬到 `tests/support.py`。
+- 新的結構測試：Python 模組 300 行、`SKILL.md` 120 行的上限；模組的相依方向；只用標準函式庫。
+- setup skill 的搬檔規則搬到 `moving.md`。
+- 所有 Python 檔用 `ruff format` 的預設值排版，`ruff check` 零問題；`ruff.toml` 多開 import 排序的檢查。
+
 ## 0.3.0
 
 用講的記事情與改設定：

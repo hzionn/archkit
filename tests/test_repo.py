@@ -1,14 +1,28 @@
 """檢查 repo 本身的結構：skill、agent、playbook、README 互相對得上，而且沒有不該出現的詞。"""
+
+import ast
 import json
 import re
+import sys
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+LIB = ROOT / "scripts" / "archkit_lib"
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(ROOT / "scripts"))
+from archkit_lib import config, schema, settings  # noqa: E402
+
 SKILLS = sorted(p.parent for p in (ROOT / "skills").glob("*/SKILL.md"))
 AGENTS = sorted((ROOT / "agents").glob("*.md"))
 PLAYBOOKS = sorted((ROOT / "playbooks").glob("*.md"))
-PLAYBOOK_SECTIONS = ["## 什麼時候掛", "## 先問的事", "## 通常要做的選擇", "## 常見的坑", "## 文件上要多注意"]
+PLAYBOOK_SECTIONS = [
+    "## 什麼時候掛",
+    "## 先問的事",
+    "## 通常要做的選擇",
+    "## 常見的坑",
+    "## 文件上要多注意",
+]
 
 
 def front_matter(path):
@@ -27,7 +41,11 @@ def front_matter(path):
 def tracked_text_files():
     skip = {".git", "__pycache__", "private"}
     for p in ROOT.rglob("*"):
-        if p.is_file() and not skip & set(p.relative_to(ROOT).parts) and p.name != ".DS_Store":
+        if (
+            p.is_file()
+            and not skip & set(p.relative_to(ROOT).parts)
+            and p.name != ".DS_Store"
+        ):
             yield p
 
 
@@ -51,7 +69,10 @@ class StructureTest(unittest.TestCase):
             if p.suffix != ".md":
                 continue
             for target in link.findall(p.read_text(encoding="utf-8")):
-                self.assertTrue((p.parent / target.split("#")[0]).exists(), f"{p.relative_to(ROOT)} → {target}")
+                self.assertTrue(
+                    (p.parent / target.split("#")[0]).exists(),
+                    f"{p.relative_to(ROOT)} → {target}",
+                )
 
     def test_skills_name_only_existing_skills_and_agents(self):
         names = {d.name for d in SKILLS}
@@ -72,7 +93,9 @@ class StructureTest(unittest.TestCase):
             self.assertTrue(meta.get("description"), p.stem)
             for section in PLAYBOOK_SECTIONS:
                 self.assertIn(section, text, f"{p.stem} 少了 {section}")
-            self.assertNotRegex(text, r"https?://", f"{p.stem}：playbook 不放網址與產品事實")
+            self.assertNotRegex(
+                text, r"https?://", f"{p.stem}：playbook 不放網址與產品事實"
+            )
 
     def test_readme_lists_every_skill_and_playbook(self):
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
@@ -87,33 +110,120 @@ class StructureTest(unittest.TestCase):
         for p in tracked_text_files():
             if p.suffix == ".json":
                 json.loads(p.read_text(encoding="utf-8"))
-        version = json.loads((ROOT / ".claude-plugin/plugin.json").read_text(encoding="utf-8"))["version"]
-        self.assertIn(f"## {version}", (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"))
-        self.assertIn(f"目前是 {version}", (ROOT / "README.md").read_text(encoding="utf-8"))
+        version = json.loads(
+            (ROOT / ".claude-plugin/plugin.json").read_text(encoding="utf-8")
+        )["version"]
+        self.assertIn(
+            f"## {version}", (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+        )
+        self.assertIn(
+            f"目前是 {version}", (ROOT / "README.md").read_text(encoding="utf-8")
+        )
 
     def test_example_config_uses_only_known_keys(self):
-        import importlib.util
-
-        spec = importlib.util.spec_from_file_location("archkit", ROOT / "scripts/archkit.py")
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-        example = json.loads((ROOT / "examples/archkit.example.json").read_text(encoding="utf-8"))
-        self.assertLessEqual(set(example), set(mod.DEFAULT_CONFIG))
-        self.assertLessEqual(set(mod.STARTER_CONFIG), set(mod.DEFAULT_CONFIG))
+        example = json.loads(
+            (ROOT / "examples/archkit.example.json").read_text(encoding="utf-8")
+        )
+        self.assertLessEqual(set(example), set(schema.DEFAULT_CONFIG))
+        self.assertLessEqual(set(schema.STARTER_CONFIG), set(schema.DEFAULT_CONFIG))
         config_doc = (ROOT / "docs/config.md").read_text(encoding="utf-8")
-        for key in mod.DEFAULT_CONFIG:
+        for key in schema.DEFAULT_CONFIG:
             self.assertIn(f"`{key}", config_doc, f"docs/config.md 沒有說明 {key}")
-        self.assertEqual(set(mod.SCHEMA), set(mod.DEFAULT_CONFIG), "SCHEMA 與 DEFAULT_CONFIG 的欄位要一致")
-        for name, cfg in (("範例設定", example), ("STARTER_CONFIG", mod.STARTER_CONFIG), ("DEFAULT_CONFIG", mod.DEFAULT_CONFIG)):
+        self.assertEqual(
+            set(schema.SCHEMA),
+            set(schema.DEFAULT_CONFIG),
+            "SCHEMA 與 DEFAULT_CONFIG 的欄位要一致",
+        )
+        for name, cfg in (
+            ("範例設定", example),
+            ("STARTER_CONFIG", schema.STARTER_CONFIG),
+            ("DEFAULT_CONFIG", schema.DEFAULT_CONFIG),
+        ):
             errs, warns = [], []
-            mod.check_shape(cfg, mod.SCHEMA, name, errs, warns)
+            config.check_shape(cfg, schema.SCHEMA, name, errs, warns)
             self.assertEqual(errs + warns, [], f"{name} 不符合 SCHEMA")
-        for key in mod.MERGE_KEYS:
-            self.assertIsInstance(mod.DEFAULT_CONFIG[key], dict)
-        for key in mod.SCHEMA:
-            self.assertTrue(mod.EFFECTS.get(key), f"EFFECTS 沒有寫 {key} 改了會怎樣")
-        for key in mod.EFFECTS:
-            self.assertIsNone(mod.spec_at(key.replace("*", "x").split("."))[2], f"EFFECTS 的 {key} 不是設定欄位")
+        for key in schema.MERGE_KEYS:
+            self.assertIsInstance(schema.DEFAULT_CONFIG[key], dict)
+        for key in schema.SCHEMA:
+            self.assertTrue(schema.EFFECTS.get(key), f"EFFECTS 沒有寫 {key} 改了會怎樣")
+        for key in schema.EFFECTS:
+            self.assertIsNone(
+                settings.spec_at(key.replace("*", "x").split("."))[2],
+                f"EFFECTS 的 {key} 不是設定欄位",
+            )
+
+
+class SizeTest(unittest.TestCase):
+    """檔案長到超過上限就該拆。上限調高之前，先想能不能拆。"""
+
+    MAX_MODULE_LINES = 300
+    MAX_SKILL_LINES = 120
+
+    def lines(self, path):
+        return len(path.read_text(encoding="utf-8").split("\n"))
+
+    def test_modules_stay_small(self):
+        for p in sorted((ROOT / "scripts").rglob("*.py")) + sorted(
+            (ROOT / "tests").glob("*.py")
+        ):
+            self.assertLessEqual(
+                self.lines(p),
+                self.MAX_MODULE_LINES,
+                f"{p.relative_to(ROOT)} 太長，依職責拆成兩個模組",
+            )
+
+    def test_skills_stay_short(self):
+        for skill in SKILLS:
+            p = skill / "SKILL.md"
+            self.assertLessEqual(
+                self.lines(p),
+                self.MAX_SKILL_LINES,
+                f"{p.relative_to(ROOT)} 太長，把查閱用的內容搬到同資料夾的另一個檔案",
+            )
+
+
+class ModuleTest(unittest.TestCase):
+    def imports_of(self, name):
+        tree = ast.parse((LIB / f"{name}.py").read_text(encoding="utf-8"))
+        return {
+            n.module
+            for n in ast.walk(tree)
+            if isinstance(n, ast.ImportFrom) and n.level == 1
+        }
+
+    def test_hooks_load_only_what_they_need(self):
+        # guard 每次工具呼叫都跑、brief 每次開 session 都跑：載入的模組要少
+        self.assertLessEqual(self.imports_of("guard"), {"config", "schema"})
+        self.assertLessEqual(
+            self.imports_of("status"), {"config", "schema", "registers"}
+        )
+        for name in ("config", "schema", "registers"):
+            self.assertLessEqual(self.imports_of(name), {"schema"})
+
+    def test_schema_is_data_only(self):
+        tree = ast.parse((LIB / "schema.py").read_text(encoding="utf-8"))
+        kinds = {type(n).__name__ for n in tree.body}
+        self.assertLessEqual(
+            kinds, {"Expr", "Assign"}, "schema.py 只放資料表，函式放別的模組"
+        )
+
+    def test_only_the_standard_library(self):
+        for p in sorted(LIB.glob("*.py")):
+            tree = ast.parse(p.read_text(encoding="utf-8"))
+            for n in ast.walk(tree):
+                mods = (
+                    [a.name for a in n.names]
+                    if isinstance(n, ast.Import)
+                    else [n.module]
+                    if isinstance(n, ast.ImportFrom) and n.level == 0
+                    else []
+                )
+                for m in mods:
+                    self.assertIn(
+                        m.split(".")[0],
+                        sys.stdlib_module_names,
+                        f"{p.name} 用了標準函式庫以外的 {m}",
+                    )
 
 
 class DenylistTest(unittest.TestCase):
@@ -121,7 +231,11 @@ class DenylistTest(unittest.TestCase):
         deny = ROOT / "private" / "denylist.txt"
         if not deny.is_file():
             self.skipTest("沒有 private/denylist.txt")
-        terms = [t.strip().lower() for t in deny.read_text(encoding="utf-8").split("\n") if t.strip() and not t.startswith("#")]
+        terms = [
+            t.strip().lower()
+            for t in deny.read_text(encoding="utf-8").split("\n")
+            if t.strip() and not t.startswith("#")
+        ]
         for p in tracked_text_files():
             try:
                 text = p.read_text(encoding="utf-8").lower()
