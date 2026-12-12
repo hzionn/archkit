@@ -1,48 +1,182 @@
 {
-  "state_file": "README.md",
-  "meetings_dir": "meetings",
-  "registers": {
-    "D": {
-      "path": "tracking/decisions.tsv",
-      "id": "D\\d{3}",
-      "title": "decision",
-      "date": "date"
+  "language": "zh-TW",
+  "stage": "簽約",
+  "next": {
+    "date": "2030-03-15",
+    "what": "SOW 第二版給客戶"
+  },
+  "parties": {
+    "us": {
+      "name": "範例雲端",
+      "role": "經銷與導入"
     },
-    "Q": {
-      "path": "tracking/questions.tsv",
-      "id": "Q\\d{3}",
-      "title": "question",
-      "to": "to",
-      "owner": "owner",
-      "due": "need_by",
-      "status": "status",
-      "unasked": ["new"],
-      "closed": ["answered", "dropped"]
+    "customer": {
+      "name": "範例銀行",
+      "role": "客戶"
     },
-    "AI": {
-      "path": "tracking/actions.tsv",
-      "id": "AI-\\d{3}",
-      "title": "action",
-      "owner": "owner",
-      "due": "due",
-      "status": "status",
-      "closed": ["done", "dropped"]
+    "vendor": {
+      "name": "原廠",
+      "role": "原廠",
+      "withhold": [
+        "報價",
+        "折扣"
+      ]
     },
-    "KD": {
-      "path": "tracking/key-decisions.md",
-      "id": "KD-\\d{2}",
-      "heading": "### ",
-      "status": "狀態",
-      "closed": ["已定案", "取消"]
+    "disti": {
+      "name": "範例代理",
+      "role": "代理商",
+      "withhold": [
+        "客戶預算"
+      ]
     }
   },
-  "links": [
-    {"from": "Q", "col": "blocks", "to": "KD", "field": "關聯"}
+  "vendors": [
+    "Azure"
   ],
-  "scan": ["**/*.md", "**/*.tsv"],
-  "ignore": ["archived/*", ".git/*"],
-  "ignore_refs": ["D365"],
-  "confidential_terms": ["Example Bank", "範例銀行", "專案代號"],
-  "external_tools": ["WebSearch", "WebFetch", "docs_search", "docs_fetch", "code_sample_search", "search_documentation", "read_documentation"],
-  "readonly": ["inbound/*", "archived/*", "diagrams/baselines/*"]
+  "history": "folders",
+  "readers": {
+    "sponsor": {
+      "who": "客戶的專案發起主管",
+      "party": "customer",
+      "knows": "熟業務目標與預算，不碰技術細節",
+      "wants": "決定要不要簽、範圍與時程能不能接受",
+      "voice": "一頁摘要，結論先講；產品名第一次出現時用一句話說明"
+    },
+    "customer-it": {
+      "who": "客戶資訊單位的網路與系統工程師",
+      "party": "customer",
+      "knows": "熟地端網路與既有系統，第一次用這朵雲",
+      "wants": "知道自己要配合做什麼、哪天前要做完",
+      "voice": "產品與設定名稱用官方英文；步驟用編號，配合事項列成表"
+    },
+    "delivery": {
+      "who": "我方建置的工程師",
+      "party": "us",
+      "knows": "熟這朵雲，沒參加過客戶會議",
+      "wants": "知道要建什麼、順序、每一項做到什麼算完成",
+      "voice": "清單與設定值，可以很技術"
+    },
+    "vendor-sa": {
+      "who": "原廠的解決方案架構師",
+      "party": "vendor",
+      "knows": "熟自家產品，不知道客戶的環境與限制",
+      "wants": "知道我們打算怎麼用、要他確認哪幾點",
+      "voice": "產品與功能用官方名稱；每一題答得出是或否"
+    }
+  },
+  "writing": {
+    "people": "roles",
+    "rules": [
+      "章節編號沿用客戶參考文件的編號，方便逐章對照"
+    ]
+  },
+  "facts": {
+    "max_age_days": 30
+  },
+  "tools": {
+    "diagram": "next-ai-drawio",
+    "sketch": "excalidraw",
+    "docs": {
+      "Azure": "Microsoft Learn MCP"
+    }
+  },
+  "diagrams": {
+    "style": "照原廠 Architecture Center 的樣子：官方圖示、編號的資料流、圖例"
+  },
+  "confidential_terms": [
+    "範例銀行",
+    "Example Bank",
+    "專案代號"
+  ],
+  "terminology": {
+    "甲方": "範例銀行",
+    "乙方": "範例雲端"
+  },
+  "readonly": [
+    "inbound/*",
+    "archived/*",
+    "templates/*",
+    "deliverables/*/v*/*",
+    "diagrams/baselines/*"
+  ],
+  "outbound": {
+    "internal_terms": [
+      "人天",
+      "毛利",
+      "底價",
+      "僅限內部",
+      "內部備註"
+    ]
+  },
+  "documents": [
+    {
+      "id": "sow",
+      "name": "工作說明書（SOW）",
+      "stage": "簽約",
+      "sharing": "external",
+      "to": [
+        "customer"
+      ],
+      "readers": [
+        "sponsor",
+        "customer-it"
+      ],
+      "template": "templates/sow.docx",
+      "source": "src/sow",
+      "output": "deliverables/sow",
+      "build": "build/run.sh sow",
+      "version": "v0.2",
+      "status": "草稿"
+    },
+    {
+      "id": "wbs",
+      "name": "WBS（對外版）",
+      "stage": "簽約",
+      "sharing": "external",
+      "to": [
+        "customer"
+      ],
+      "readers": [
+        "customer-it"
+      ],
+      "template": "templates/wbs.xlsx",
+      "source": "src/wbs",
+      "output": "deliverables/wbs",
+      "status": "還沒開始"
+    },
+    {
+      "id": "vendor-questions",
+      "name": "給原廠的確認清單",
+      "stage": "簽約",
+      "sharing": "external",
+      "to": [
+        "vendor"
+      ],
+      "readers": [
+        "vendor-sa"
+      ],
+      "source": "src/vendor-questions.md",
+      "output": "deliverables/vendor-questions",
+      "status": "還沒開始"
+    },
+    {
+      "id": "estimate",
+      "name": "人天估算",
+      "stage": "簽約",
+      "sharing": "internal",
+      "readers": [
+        "delivery"
+      ],
+      "source": "src/wbs",
+      "output": "internal/estimate",
+      "status": "還沒開始"
+    }
+  ],
+  "playbooks": [
+    "multi-party",
+    "regulated-industry"
+  ],
+  "ignore_refs": [
+    "D365"
+  ]
 }

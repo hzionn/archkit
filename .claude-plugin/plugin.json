@@ -1,9 +1,9 @@
 {
   "name": "archkit",
-  "version": "0.1.0",
-  "description": "解決方案架構師的隨身工具：開會前後的整理、專案現況、產品事實查證，加上登記表檢查與保密守門。",
+  "version": "0.2.0",
+  "description": "解決方案架構師的隨身工具：把專案接上登記表、開會前後的整理、寫文件、寄出前檢查、產品事實查證，加上保密守門。不分雲、不分產業。",
   "author": {
     "name": "hzionn"
   },
-  "keywords": ["solutions-architect", "presales", "meetings", "decision-log", "fact-check"]
+  "keywords": ["solutions-architect", "presales", "meetings", "decision-log", "sow", "fact-check", "playbook"]
 }

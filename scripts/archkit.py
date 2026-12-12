@@ -1,31 +1,59 @@
 #!/usr/bin/env python3
-"""archkit：專案登記表的檢查與摘要，外加給 hook 用的守門。
+"""archkit：專案登記表的檢查與摘要、文件清單、外寄前檢查，外加給 hook 用的守門。
 
 只用標準函式庫，Python 3.9 以上。設定檔是專案根目錄的 archkit.json，
 欄位說明在 docs/config.md。
 
-    archkit lint                 檢查登記表：欄數、重複編號、指到不存在的編號、兩邊對不上的關聯
-    archkit status               各登記表的數字、最卡的決策、逾期的事
+    archkit init [--layout]      放一份起手設定檔與空的登記表；--layout 連建議的資料夾一起建
+    archkit lint                 檢查設定與登記表：欄數、重複編號、指到不存在的編號、兩邊對不上的關聯、用語
+    archkit status               階段、各登記表的數字、最卡的決策、逾期的事
     archkit open Q [--to 對象]    列出還沒結的列
     archkit next-id Q            下一個可用編號
-    archkit init                 在目前資料夾放一份設定檔與空的登記表
+    archkit add Q 欄=值 ...       加一列，編號自動給
+    archkit set Q012 欄=值 ...    改某一列的欄位
+    archkit docs                 這個專案要寫的文件：範本、原始檔、產出各在不在
+    archkit outbound [--to 代號] [路徑 ...]  外寄前檢查：有沒有內部用語、有沒有不能給收件方看的字眼
+    archkit playbooks [名稱]      列出 playbook；給名稱就印出內容
+    archkit config [key]         印出實際生效的設定（含預設值），例如 archkit config facts.max_age_days
+    archkit brief                SessionStart hook 的入口：一行現況
     archkit guard                PreToolUse hook 的入口（從 stdin 讀 hook 的 JSON）
 """
 import argparse
+import codecs
 import datetime
 import fnmatch
+import html
 import json
 import os
 import re
 import sys
+import zipfile
 from collections import Counter, defaultdict
 from pathlib import Path
 
 CONFIG_NAME = "archkit.json"
 
+PLUGIN_ROOT = Path(__file__).resolve().parent.parent
+SHARING = {"external": "對外", "internal": "內部"}
+HISTORY = ("folders", "git")
+PEOPLE = ("roles", "names")
+
 DEFAULT_CONFIG = {
+    "language": "zh-TW",
+    "stages": ["售前", "簽約", "啟動", "設計", "建置", "驗收", "交接"],
+    "stage": "",
+    "next": {"date": "", "what": ""},
+    "parties": {},
+    "vendors": [],
+    "history": "folders",
+    "readers": {},
+    "writing": {"people": "roles", "rules": []},
+    "facts": {"dir": "research", "max_age_days": 30},
+    "tools": {"diagram": "", "sketch": "", "docs": {}},
+    "diagrams": {"dir": "diagrams", "snapshots": "diagrams/baselines", "style": ""},
     "state_file": "README.md",
     "meetings_dir": "meetings",
+    "templates_dir": "templates",
     "registers": {
         "D": {"path": "tracking/decisions.tsv", "id": "D\\d{3}", "title": "decision", "date": "date"},
         "Q": {
@@ -41,24 +69,35 @@ DEFAULT_CONFIG = {
             "path": "tracking/key-decisions.md", "id": "KD-\\d{2}", "heading": "### ",
             "status": "狀態", "closed": ["已定案", "取消"],
         },
+        "F": {
+            "path": "tracking/facts.tsv", "id": "F\\d{3}", "title": "claim",
+            "date": "checked", "recheck": "checked", "optional": True,
+        },
     },
     "links": [{"from": "Q", "col": "blocks", "to": "KD", "field": "關聯"}],
     "scan": ["**/*.md", "**/*.tsv"],
-    "ignore": ["archived/*", ".git/*"],
+    "ignore": ["archived/*", "templates/*", ".git/*"],
     "ignore_refs": [],
+    "terminology": {},
+    "documents": [],
+    "playbooks": [],
+    "outbound": {"paths": ["deliverables/*"], "internal_terms": []},
     "confidential_terms": [],
     "external_tools": [
         "WebSearch", "WebFetch", "docs_search", "docs_fetch", "code_sample_search",
-        "search_documentation", "read_documentation",
+        "search_documentation", "read_documentation", "regional_availability",
+        "search_documents", "get_documents", "answer_query",
     ],
     "readonly": [],
 }
 
+# 以登記表的代號為 key。只有設定跟預設一模一樣的登記表，init 才會用這裡的表頭建檔。
 TEMPLATES = {
-    "tracking/decisions.tsv": "id\tdate\tphase\tdecision\twhy\tevidence\taffects\n",
-    "tracking/questions.tsv": "id\tto\ttopic\tquestion\twhy\tblocks\towner\tneed_by\task_at\tasked\tanswer\tstatus\n",
-    "tracking/actions.tsv": "id\taction\towner\tdue\tsource\tstatus\tnote\n",
-    "tracking/key-decisions.md": (
+    "D": "id\tdate\tphase\tdecision\twhy\tevidence\taffects\n",
+    "Q": "id\tto\ttopic\tquestion\twhy\tblocks\towner\tneed_by\task_at\tasked\tanswer\tstatus\n",
+    "AI": "id\taction\towner\tdue\tsource\tstatus\tnote\n",
+    "F": "id\tclaim\tverdict\tsource\tmaturity\tchecked\ttested\tused_in\tnote\n",
+    "KD": (
         "# 關鍵決策\n\n"
         "一個小節是一個「有兩種以上走法、選了就有後果」的選擇。還沒有答案的事放 questions.tsv，不放這裡。\n\n"
         "<!-- 範例，照這個格式往下加：\n"
@@ -68,7 +107,82 @@ TEMPLATES = {
     ),
 }
 
+# init 寫進專案的起手設定：只放「這個專案自己的事」，其餘沿用預設值，
+# plugin 之後調整預設值時專案才跟得上。
+STARTER_CONFIG = {
+    "language": "zh-TW",
+    "stage": "售前",
+    "next": {"date": "", "what": ""},
+    "parties": {"us": {"name": "", "role": ""}, "customer": {"name": "", "role": ""}},
+    "vendors": [],
+    "history": "folders",
+    "readers": {},
+    "tools": {"diagram": "", "sketch": "", "docs": {}},
+    "confidential_terms": [],
+    "terminology": {},
+    "readonly": ["inbound/*", "archived/*", "templates/*", "diagrams/baselines/*"],
+    "outbound": {
+        "paths": ["deliverables/*"],
+        "internal_terms": ["人天", "毛利", "底價", "僅限內部", "內部備註"],
+    },
+    "documents": [],
+    "playbooks": [],
+}
+
+LAYOUT = [
+    ("inbound", "別人給的檔案。收到什麼樣就存什麼樣，不編輯"),
+    ("meetings", "一場會一個子資料夾：YYYY-MM-DD_<名稱>"),
+    ("tracking", "登記表"),
+    ("research", "查證筆記，每條事實附官方 URL 與查證日期"),
+    ("src", "文件的原始檔。在這裡改，再產出到 deliverables"),
+    ("templates", "公司的文件範本。archkit 不附範本，自己放進來"),
+    ("diagrams", "架構圖的工作檔；給外部看過的版本存到 diagrams/baselines，之後不改"),
+    ("deliverables", "唯一可以外寄的資料夾"),
+    ("internal", "不外流的東西：估算、成本、內部備忘"),
+    ("archived", "被取代的檔案與變更前備份"),
+]
+
+STATE_STUB = (
+    "# {name}\n\n"
+    "## 目前狀態\n\n"
+    "- 階段：\n- 下一個時間點：\n- 現行版本：\n- 下一步：\n\n"
+    "現況只寫在這一節。其他檔案要提到現況，就指回這裡。\n"
+)
+
+TEXT_EXT = {".md", ".txt", ".tsv", ".csv", ".json", ".html", ".htm", ".xml", ".svg", ".drawio", ".yaml", ".yml"}
+ZIP_EXT = {".docx", ".docm", ".xlsx", ".xlsm", ".pptx", ".pptm", ".odt", ".ods", ".odp"}
+
 WRITE_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
+
+# 設定檔的形狀。"str"、"bool"、"int" 是型別；[T] 是陣列；{"*": T} 是任意 key 的物件；
+# 其他物件只認列出來的 key；(A, B) 是 A 或 B 都可以；None 不檢查。新增設定欄位時這裡與 DEFAULT_CONFIG 一起改。
+SCHEMA = {
+    "language": "str", "stages": ["str"], "stage": "str",
+    "next": {"date": "str", "what": "str"},
+    "parties": {"others": ["str"], "*": ("str", {"name": "str", "role": "str", "withhold": ["str"]})},
+    "vendors": ["str"], "history": "str",
+    "readers": {"*": {"who": "str", "party": "str", "knows": "str", "wants": "str", "voice": "str"}},
+    "writing": {"people": "str", "rules": ["str"]},
+    "facts": {"dir": "str", "max_age_days": "int"},
+    "tools": {"diagram": "str", "sketch": "str", "docs": {"*": "str"}},
+    "diagrams": {"dir": "str", "snapshots": "str", "style": "str"},
+    "state_file": "str", "meetings_dir": "str", "templates_dir": "str",
+    "registers": {"*": {"*": None}},
+    "links": [{"from": "str", "col": "str", "to": "str", "field": "str"}],
+    "scan": ["str"], "ignore": ["str"], "ignore_refs": ["str"],
+    "terminology": {"*": "str"},
+    "documents": [{
+        "id": "str", "name": "str", "sharing": "str", "to": ["str"], "stage": "str", "readers": ["str"],
+        "template": "str", "source": "str", "output": "str", "build": "str",
+        "version": "str", "status": "str",
+    }],
+    "playbooks": ["str"],
+    "outbound": {"paths": ["str"], "internal_terms": ["str"]},
+    "confidential_terms": ["str"], "external_tools": ["str"], "readonly": ["str"],
+}
+# 這幾組設定只寫其中幾個 key 時，其餘的 key 沿用預設值。
+MERGE_KEYS = ("next", "writing", "facts", "tools", "diagrams", "outbound")
+TYPE_NAMES = {"str": "字串", "bool": "true 或 false", "int": "整數"}
 
 
 # ---------- 設定 ----------
@@ -84,9 +198,73 @@ def find_root(start):
 def load_config(root, config_path=None):
     path = Path(config_path) if config_path else root / CONFIG_NAME
     user = json.loads(path.read_text(encoding="utf-8-sig"))
+    if not isinstance(user, dict):
+        raise ValueError("最外層要是一個物件")
+    errs, warns = [], []
+    check_shape(user, SCHEMA, CONFIG_NAME, errs, warns)
     cfg = dict(DEFAULT_CONFIG)
-    cfg.update(user)  # 最上層的 key 整個換掉，不做深層合併
+    cfg.update(user)  # 最上層的 key 整個換掉；只有 MERGE_KEYS 那幾組會跟預設值合併一層
+    if not errs:
+        for key in MERGE_KEYS:
+            cfg[key] = {**DEFAULT_CONFIG[key], **user.get(key, {})}
+        # 對外工具只能加不能減：少列一個，保密詞就漏擋一個
+        base = DEFAULT_CONFIG["external_tools"]
+        cfg["external_tools"] = base + [t for t in user.get("external_tools", []) if t not in base]
+    cfg["_shape"] = (errs, warns)
     return cfg
+
+
+def check_shape(value, spec, where, errs, warns):
+    if spec is None:
+        return
+    if isinstance(spec, tuple):
+        tries = []
+        for alt in spec:
+            e, w = [], []
+            check_shape(value, alt, where, e, w)
+            if not e:
+                warns.extend(w)
+                return
+            tries.append(e)
+        same_kind = [e for alt, e in zip(spec, tries) if isinstance(alt, dict) and isinstance(value, dict)]
+        errs.extend(same_kind[0] if same_kind else [f"{where} 要是字串，或是寫了 name 的物件"])
+        return
+    if isinstance(spec, str):
+        ok = {
+            "str": isinstance(value, str),
+            "bool": isinstance(value, bool),
+            "int": isinstance(value, int) and not isinstance(value, bool),
+        }[spec]
+        if not ok:
+            errs.append(f"{where} 要是{TYPE_NAMES[spec]}")
+    elif isinstance(spec, list):
+        if not isinstance(value, list):
+            errs.append(f"{where} 要是陣列")
+            return
+        for i, v in enumerate(value):
+            check_shape(v, spec[0], f"{where}[{i}]", errs, warns)
+    else:
+        if not isinstance(value, dict):
+            errs.append(f"{where} 要是物件")
+            return
+        for k, v in value.items():
+            if k in spec:
+                check_shape(v, spec[k], f"{where}.{k}", errs, warns)
+            elif "*" in spec:
+                check_shape(v, spec["*"], f"{where}.{k}", errs, warns)
+            else:
+                warns.append(f"{where} 有不認得的欄位「{k}」，是不是打錯字")
+
+
+def plugin_version():
+    try:
+        return json.loads((PLUGIN_ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["version"]
+    except (OSError, ValueError, KeyError):
+        return "unknown"
+
+
+def matches(rel, globs):
+    return next((g for g in globs if fnmatch.fnmatch(rel, g)), None)
 
 
 # ---------- 登記表 ----------
@@ -99,7 +277,8 @@ class Register:
         self.is_md = self.path.suffix.lower() == ".md"
         self.rows, self.problems = [], []
         if not self.path.is_file():
-            self.problems.append(f"{spec['path']}：找不到檔案")
+            if not spec.get("optional"):  # optional 的登記表還沒建檔不算錯
+                self.problems.append(f"{spec['path']}：找不到檔案")
             return
         lines = self.path.read_text(encoding="utf-8-sig").replace("\r\n", "\n").split("\n")
         (self._load_md if self.is_md else self._load_tsv)(lines)
@@ -110,7 +289,7 @@ class Register:
         if id_col not in header:
             self.problems.append(f"{self.spec['path']}：表頭沒有 {id_col} 欄")
             return
-        for role in ("title", "to", "owner", "due", "status", "date"):
+        for role in ("title", "to", "owner", "due", "status", "date", "recheck"):
             col = self.spec.get(role)
             if col and col not in header:
                 self.problems.append(f"{self.spec['path']}：設定的 {role} 欄「{col}」不在表頭裡")
@@ -219,10 +398,9 @@ def link_counts(cfg, regs):
     return out
 
 
-# ---------- 指令 ----------
+# ---------- 檢查 ----------
 
-def cmd_lint(cfg, root, args):
-    regs = load_registers(cfg, root)
+def lint_registers(cfg, root, today, regs):
     errs, warns = [], []
     defined = {}
     for key, reg in regs.items():
@@ -246,26 +424,46 @@ def cmd_lint(cfg, root, args):
                 empty = [r["_id"] for r in open_rows if not reg.val(r, role)]
                 if empty:
                     warns.append(f"{key}：{len(empty)}/{len(open_rows)} 列還沒結、也沒填{label}")
-        late = overdue_rows(reg, args.today)
+        late = overdue_rows(reg, today)
         if late:
             warns.append(f"{key}：{len(late)} 列逾期（最早 {late[0][0]} 的 {late[0][1]['_id']}）")
+        if reg.spec.get("recheck") and reg.rows:
+            max_age = cfg["facts"]["max_age_days"]
+            dated = [(parse_date(reg.val(r, "recheck")), r) for r in reg.rows]
+            undated = [r["_id"] for d, r in dated if not d]
+            stale = sorted((d, r["_id"]) for d, r in dated if d and (today - d).days > max_age)
+            if undated:
+                warns.append(f"{key}：{len(undated)} 列沒有查證日期（{'、'.join(undated[:5])}）")
+            if stale:
+                warns.append(f"{key}：{len(stale)} 列超過 {max_age} 天沒重查（最舊 {stale[0][1]}，{stale[0][0]}）")
 
     ignore_refs = set(cfg.get("ignore_refs", []))
-    dangling = defaultdict(list)
+    terminology = {k: v for k, v in (cfg.get("terminology") or {}).items() if k}
+    readonly = cfg.get("readonly", [])
+    dangling, banned = defaultdict(list), defaultdict(list)
     for path, rel in scan_files(cfg, root):
         try:
             text = path.read_text(encoding="utf-8-sig")
         except (UnicodeDecodeError, OSError):
             continue
+        fixable = not matches(rel, readonly)  # 唯讀的檔案改不了，用語就不檢查
         for n, line in enumerate(text.split("\n"), 1):
             for key, reg in regs.items():
                 for rid in reg.ids_in(line):
                     if rid not in defined[key] and rid not in ignore_refs:
                         dangling[rid].append(f"{rel}:{n}")
+            if fixable:
+                for term in terminology:
+                    if term in line:
+                        banned[term].append(f"{rel}:{n}")
     for rid in sorted(dangling):
         where = dangling[rid]
         more = f" 等 {len(where)} 處" if len(where) > 3 else ""
         errs.append(f"{rid} 不存在，但被引用：{'、'.join(where[:3])}{more}")
+    for term in sorted(banned):
+        where = banned[term]
+        more = f" 等 {len(where)} 處" if len(where) > 3 else ""
+        warns.append(f"用語：「{term}」要寫成「{terminology[term]}」：{'、'.join(where[:3])}{more}")
 
     for link in cfg.get("links", []):
         a, b = regs.get(link["from"]), regs.get(link["to"])
@@ -284,7 +482,90 @@ def cmd_lint(cfg, root, args):
                     f"{aid} 兩邊對不上：{a.spec['path']} 的「{link['col']}」寫 {sorted(left) or '空'}，"
                     f"{b.spec['path']} 的「{link['field']}」提到它的是 {sorted(right) or '沒有'}"
                 )
+    return errs, warns
 
+
+def lint_config(cfg, root, today):
+    errs, warns = list(cfg["_shape"][0]), list(cfg["_shape"][1])
+    if errs:  # 形狀不對就先不看內容
+        return errs, warns
+    stages = cfg["stages"]
+    stage = cfg["stage"]
+    if stage and stage not in stages:
+        errs.append(f"{CONFIG_NAME}：stage「{stage}」不在 {'、'.join(stages)} 裡")
+    if cfg["history"] not in HISTORY:
+        errs.append(f"{CONFIG_NAME}：history 要寫 {' 或 '.join(HISTORY)}")
+    if cfg["writing"]["people"] not in PEOPLE:
+        errs.append(f"{CONFIG_NAME}：writing.people 要寫 {' 或 '.join(PEOPLE)}")
+    nxt = cfg["next"]
+    if nxt["date"]:
+        d = parse_date(nxt["date"])
+        if not d:
+            errs.append(f"{CONFIG_NAME}：next.date「{nxt['date']}」要寫成 YYYY-MM-DD")
+        elif d < today:
+            warns.append(f"{CONFIG_NAME}：next 寫的 {nxt['date']}（{nxt['what'] or '沒寫是什麼'}）已經過了，該更新了")
+
+    readers = cfg["readers"]
+    outbound = cfg["outbound"]["paths"]
+    pm = party_map(cfg)
+    outsiders = [pid for pid in pm if pid != "us"]
+    seen = set()
+    for i, doc in enumerate(cfg["documents"]):
+        did = doc.get("id") or f"第 {i + 1} 份"
+        if not doc.get("id") or not doc.get("name"):
+            errs.append(f"documents：{did} 少了 id 或 name")
+        if doc.get("id") in seen:
+            errs.append(f"documents：id「{doc['id']}」重複")
+        seen.add(doc.get("id"))
+        sharing = doc.get("sharing")
+        if sharing not in SHARING:
+            errs.append(f"documents：{did} 的 sharing 要寫 external 或 internal")
+        if doc.get("stage") and doc["stage"] not in stages:
+            errs.append(f"documents：{did} 的 stage「{doc['stage']}」不在 {'、'.join(stages)} 裡")
+        for rid in doc.get("readers", []):
+            if rid not in readers:
+                errs.append(f"documents：{did} 的讀者「{rid}」沒有定義在 readers 裡")
+        if sharing == "external" and not doc.get("readers"):
+            warns.append(f"documents：{did} 是對外文件，還沒寫給誰看（readers）")
+        to = doc.get("to", [])
+        for pid in to:
+            if pid not in pm:
+                errs.append(f"documents：{did} 的收件方「{pid}」沒有定義在 parties 裡")
+        if sharing == "internal" and [pid for pid in to if pid != "us"]:
+            errs.append(f"documents：{did} 是內部文件，卻寫了要給 {'、'.join(pid for pid in to if pid != 'us')}")
+        if sharing == "external" and not to and len(outsiders) > 1:
+            warns.append(f"documents：{did} 是對外文件，外部有 {len(outsiders)} 方，還沒寫給哪幾方（to）")
+        for rid in doc.get("readers", []):
+            rp = (readers.get(rid) or {}).get("party")
+            if to and rp and rp in pm and rp not in to:
+                warns.append(f"documents：{did} 的讀者「{rid}」是 {party_name(pm, rp)} 的人，但收件方（to）沒有這一方")
+        out = (doc.get("output") or "").rstrip("/")
+        if out and outbound:
+            in_outbound = bool(matches(out + "/x", outbound) or matches(out, outbound))
+            if sharing == "internal" and in_outbound:
+                errs.append(f"documents：{did} 是內部文件，產出卻放在外寄範圍 {out}")
+            if sharing == "external" and not in_outbound:
+                warns.append(f"documents：{did} 是對外文件，產出 {out} 不在外寄範圍 {outbound}，外寄前檢查掃不到它")
+        tpl = doc.get("template")  # 原始檔還沒有是正常的（還沒開始寫），archkit docs 看得到
+        if tpl and not (root / tpl).exists():
+            warns.append(f"documents：{did} 的範本 {tpl} 還不存在")
+    for rid, r in readers.items():
+        if not r.get("who"):
+            warns.append(f"readers：{rid} 沒寫是誰（who）")
+        if r.get("party") and r["party"] not in pm:
+            errs.append(f"readers：{rid} 的 party「{r['party']}」沒有定義在 parties 裡")
+
+    for name in cfg["playbooks"]:
+        if not find_playbook(name, root):
+            errs.append(f"playbooks：找不到「{name}」。跑 archkit playbooks 看有哪些")
+    return errs, warns
+
+
+def cmd_lint(cfg, root, args):
+    regs = load_registers(cfg, root)
+    errs, warns = lint_config(cfg, root, args.today)
+    e2, w2 = lint_registers(cfg, root, args.today, regs)
+    errs, warns = errs + e2, warns + w2
     for w in warns:
         print("提醒  " + w)
     for e in errs:
@@ -294,9 +575,70 @@ def cmd_lint(cfg, root, args):
     return 1 if errs else 0
 
 
+# ---------- 現況 ----------
+
+def party_map(cfg):
+    """各方：代號 → {name, role, withhold}。舊寫法（值是字串、others 是名稱陣列）也認，others 的代號就是名稱。"""
+    out = {}
+    for pid, v in (cfg.get("parties") or {}).items():
+        if pid == "others" and isinstance(v, list):
+            for name in v:
+                out[name] = {"name": name, "role": "", "withhold": []}
+        elif isinstance(v, str):
+            out[pid] = {"name": v, "role": "", "withhold": []}
+        elif isinstance(v, dict):
+            out[pid] = {"name": v.get("name", ""), "role": v.get("role", ""), "withhold": v.get("withhold", [])}
+    return out
+
+
+def party_name(pm, pid):
+    return (pm.get(pid) or {}).get("name") or pid
+
+
+def party_line(cfg):
+    labels = {"us": "我方", "customer": "客戶"}
+    bits, plain = [], []
+    for pid, p in party_map(cfg).items():
+        if not p["name"]:
+            continue
+        if pid in labels:
+            bits.append(f"{labels[pid]} {p['name']}" + (f"（{p['role']}）" if p["role"] else ""))
+        elif p["role"]:
+            bits.append(f"{p['role']} {p['name']}")
+        else:
+            plain.append(p["name"])
+    if plain:
+        bits.append("其他 " + "、".join(plain))
+    return "｜".join(bits)
+
+
+def next_line(cfg, today):
+    nxt = cfg["next"]
+    d = parse_date(nxt["date"])
+    if not d:
+        return nxt["what"]
+    days = (d - today).days
+    when = "今天" if days == 0 else f"還有 {days} 天" if days > 0 else f"已經過了 {-days} 天"
+    return f"{nxt['date']} {nxt['what']}（{when}）".replace(" （", "（")
+
+
 def cmd_status(cfg, root, args):
     regs = load_registers(cfg, root)
     print(f"# archkit status（{args.today}）\n")
+    print(f"- 階段：{cfg.get('stage') or '（沒填）'}")
+    if next_line(cfg, args.today):
+        print(f"- 下一個時間點：{next_line(cfg, args.today)}")
+    if party_line(cfg):
+        print(f"- {party_line(cfg)}")
+    if cfg["vendors"]:
+        print("- 廠商：" + "、".join(cfg["vendors"]))
+    docs = cfg.get("documents", [])
+    if docs:
+        now = [d for d in docs if d.get("stage") == cfg.get("stage")]
+        print(f"- 文件：登記了 {len(docs)} 份，這個階段的 {len(now)} 份（細節跑 archkit docs）")
+    if cfg.get("playbooks"):
+        print("- playbook：" + "、".join(cfg["playbooks"]))
+    print()
     for key, reg in regs.items():
         print(f"## {key}　{reg.spec['path']}　共 {len(reg.rows)} 列")
         for p in reg.problems:
@@ -345,6 +687,40 @@ def cmd_status(cfg, root, args):
     return 0
 
 
+def cmd_brief():
+    """SessionStart hook：一行現況。不是 archkit 專案、或任何地方出錯，就什麼都不印。"""
+    root = find_root(os.environ.get("CLAUDE_PROJECT_DIR") or ".")
+    if not root:
+        return 0
+    cfg = load_config(root)
+    if cfg["_shape"][0]:
+        print(f"archkit｜{CONFIG_NAME} 有問題，修好之前對外查詢會被擋。跑 archkit lint 看。")
+        return 0
+    regs = load_registers(cfg, root)
+    today = datetime.date.today()
+    bits = [f"階段 {cfg.get('stage') or '沒填'}"]
+    if next_line(cfg, today):
+        bits.append(f"下一個時間點 {next_line(cfg, today)}")
+    broken = False
+    for key, reg in regs.items():
+        broken = broken or bool(reg.problems)
+        if not reg.tracks_status():
+            continue
+        open_rows = reg.open_rows()
+        extra = []
+        unasked = [r for r in open_rows if reg.val(r, "status") in reg.spec.get("unasked", [])]
+        if unasked:
+            extra.append(f"{len(unasked)} 沒問出去")
+        late = overdue_rows(reg, today)
+        if late:
+            extra.append(f"{len(late)} 逾期")
+        bits.append(f"{key} 還沒結 {len(open_rows)}" + (f"（{'、'.join(extra)}）" if extra else ""))
+    if broken:
+        bits.append("登記表讀檔有問題，跑 archkit lint")
+    print("archkit｜" + "｜".join(bits) + "。要看細節跑 archkit status。")
+    return 0
+
+
 def cmd_open(cfg, root, args):
     regs = load_registers(cfg, root)
     reg = regs.get(args.register)
@@ -368,12 +744,9 @@ def cmd_open(cfg, root, args):
     return 0
 
 
-def cmd_next_id(cfg, root, args):
-    regs = load_registers(cfg, root)
-    reg = regs.get(args.register)
-    if not reg:
-        print(f"沒有叫 {args.register} 的登記表", file=sys.stderr)
-        return 2
+# ---------- 編號與寫入 ----------
+
+def next_ids(reg, count):
     best, sample = 0, None
     for r in reg.rows:
         m = re.search(r"^(.*?)(\d+)$", r["_id"])
@@ -384,30 +757,400 @@ def cmd_next_id(cfg, root, args):
     else:  # 空表：從 id 樣式猜，例如 Q\d{3}
         m = re.match(r"^(.*?)\\d\{(\d+)\}$", reg.spec["id"])
         if not m:
-            print(f"表是空的，而且從 {reg.spec['id']} 猜不出編號格式，請手動給第一個", file=sys.stderr)
-            return 2
+            return None
         prefix, width = m.group(1), int(m.group(2))
-    for i in range(1, args.count + 1):
-        print(f"{prefix}{best + i:0{width}d}")
+    return [f"{prefix}{best + i:0{width}d}" for i in range(1, count + 1)]
+
+
+def cmd_next_id(cfg, root, args):
+    regs = load_registers(cfg, root)
+    reg = regs.get(args.register)
+    if not reg:
+        print(f"沒有叫 {args.register} 的登記表", file=sys.stderr)
+        return 2
+    ids = next_ids(reg, args.count)
+    if ids is None:
+        print(f"表是空的，而且從 {reg.spec['id']} 猜不出編號格式，請手動給第一個", file=sys.stderr)
+        return 2
+    print("\n".join(ids))
     return 0
 
+
+def read_tsv_raw(path):
+    raw = path.read_bytes()
+    bom = raw.startswith(codecs.BOM_UTF8)
+    text = raw.decode("utf-8-sig")
+    nl = "\r\n" if "\r\n" in text else "\n"
+    lines = text.replace("\r\n", "\n").split("\n")
+    while lines and lines[-1] == "":
+        lines.pop()
+    return lines, nl, bom
+
+
+def write_tsv_raw(path, lines, nl, bom):
+    path.write_bytes((codecs.BOM_UTF8 if bom else b"") + (nl.join(lines) + nl).encode("utf-8"))
+
+
+def parse_assignments(pairs, header, id_col):
+    out = {}
+    for pair in pairs:
+        if "=" not in pair:
+            raise ValueError(f"「{pair}」要寫成 欄=值")
+        k, v = pair.split("=", 1)
+        if k == id_col:
+            raise ValueError("編號不能改；加列時編號自動給")
+        if k not in header:
+            raise ValueError(f"沒有「{k}」這一欄，有的是：{'、'.join(header)}")
+        out[k] = re.sub(r"\s*[\r\n]+\s*", " / ", v).replace("\t", " ").strip()
+    return out
+
+
+def tsv_register(regs, key):
+    reg = regs.get(key)
+    if not reg:
+        raise ValueError(f"沒有叫 {key} 的登記表，有的是：{'、'.join(regs)}")
+    if reg.is_md:
+        raise ValueError(f"{reg.spec['path']} 是 Markdown 登記表，直接編輯檔案（一項一個小節）")
+    if reg.problems:
+        raise ValueError("這份表有問題，先修好再寫：" + "；".join(reg.problems[:3]))
+    if not reg.path.is_file():
+        raise ValueError(f"{reg.spec['path']} 還沒建立，先跑 archkit init")
+    return reg
+
+
+def cmd_add(cfg, root, args):
+    regs = load_registers(cfg, root)
+    try:
+        reg = tsv_register(regs, args.register)
+        lines, nl, bom = read_tsv_raw(reg.path)
+        header = lines[0].split("\t")
+        id_col = reg.spec.get("id_col", "id")
+        values = parse_assignments(args.pairs, header, id_col)
+    except ValueError as e:
+        print(str(e), file=sys.stderr)
+        return 2
+    ids = next_ids(reg, 1)
+    if ids is None:
+        print(f"從 {reg.spec['id']} 猜不出編號格式，第一列請手動寫", file=sys.stderr)
+        return 2
+    values[id_col] = ids[0]
+    status_col, date_col = reg.spec.get("status"), reg.spec.get("date")
+    if status_col and status_col not in values and reg.spec.get("unasked"):
+        values[status_col] = reg.spec["unasked"][0]
+    if date_col and date_col in header and date_col not in values:
+        values[date_col] = str(args.today)
+    lines.append("\t".join(values.get(h, "") for h in header))
+    write_tsv_raw(reg.path, lines, nl, bom)
+    print(ids[0])
+    return 0
+
+
+def cmd_set(cfg, root, args):
+    regs = load_registers(cfg, root)
+    key = next((k for k, r in regs.items() if re.fullmatch(r.spec["id"], args.id)), None)
+    try:
+        if not key:
+            raise ValueError(f"{args.id} 不像任何一份登記表的編號")
+        reg = tsv_register(regs, key)
+        lines, nl, bom = read_tsv_raw(reg.path)
+        header = lines[0].split("\t")
+        id_col = reg.spec.get("id_col", "id")
+        values = parse_assignments(args.pairs, header, id_col)
+        if not values:
+            raise ValueError("沒有給要改的欄位")
+    except ValueError as e:
+        print(str(e), file=sys.stderr)
+        return 2
+    idx = header.index(id_col)
+    hits = [i for i, line in enumerate(lines[1:], 1) if line.split("\t")[idx:idx + 1] == [args.id]]
+    if len(hits) != 1:
+        print(f"{reg.spec['path']} 裡 {args.id} 有 {len(hits)} 列，要剛好一列才改", file=sys.stderr)
+        return 2
+    cells = lines[hits[0]].split("\t")
+    cells += [""] * (len(header) - len(cells))
+    for k, v in values.items():
+        i = header.index(k)
+        print(f"{args.id} {k}：{cells[i] or '（空）'} → {v or '（空）'}")
+        cells[i] = v
+    lines[hits[0]] = "\t".join(cells)
+    write_tsv_raw(reg.path, lines, nl, bom)
+    return 0
+
+
+# ---------- 文件與外寄 ----------
+
+def count_files(path):
+    if path.is_file():
+        return 1
+    return sum(1 for p in path.rglob("*") if p.is_file() and not p.name.startswith((".", "~$")))
+
+
+def cmd_docs(cfg, root, args):
+    docs = cfg.get("documents", [])
+    tdir = cfg.get("templates_dir", "templates")
+    if not docs:
+        print("archkit.json 的 documents 是空的：還沒登記這個專案要寫哪些文件。")
+    used = set()
+    order = {s: i for i, s in enumerate(cfg["stages"])}
+    for doc in sorted(docs, key=lambda d: order.get(d.get("stage"), 99)):
+        bits = [
+            doc.get("id", "?"), doc.get("name", "?"), doc.get("stage") or "階段沒填",
+            SHARING.get(doc.get("sharing"), "對外或內部沒填"),
+            " ".join(x for x in (doc.get("version"), doc.get("status")) if x) or "狀態沒填",
+            "給 " + "、".join(doc["readers"]) if doc.get("readers") else "讀者沒填",
+        ]
+        if doc.get("to"):
+            pm = party_map(cfg)
+            bits.append("收件 " + "、".join(party_name(pm, pid) for pid in doc["to"]))
+        tpl = doc.get("template")
+        if tpl:
+            used.add(Path(tpl).as_posix())
+            bits.append(f"範本 {tpl}（{'有' if (root / tpl).exists() else '還沒放'}）")
+        else:
+            bits.append("範本 沒指定")
+        src = doc.get("source")
+        if src:
+            bits.append(f"原始檔 {src}（{'有' if (root / src).exists() else '還沒有'}）")
+        out = doc.get("output")
+        if out:
+            n = count_files(root / out) if (root / out).exists() else 0
+            bits.append(f"產出 {out}（{n} 個檔）")
+        if doc.get("build"):
+            bits.append(f"建置 {doc['build']}")
+        mark = "→" if cfg.get("stage") and doc.get("stage") == cfg.get("stage") else " "
+        print(f"{mark} " + "｜".join(bits))
+    if docs and cfg.get("stage"):
+        print(f"\n→ 是目前階段（{cfg['stage']}）的文件")
+
+    troot = root / tdir
+    files = sorted(
+        p.relative_to(root).as_posix() for p in troot.rglob("*")
+        if p.is_file() and not p.name.startswith((".", "~$"))
+    ) if troot.is_dir() else []
+    loose = [f for f in files if f not in used]
+    print()
+    if not files:
+        print(f"{tdir}/ 是空的。archkit 不附文件範本：把公司的範本放進 {tdir}/，再寫進 documents 的 template。")
+    elif loose:
+        print(f"{tdir}/ 裡還沒對到任何文件的範本：")
+        for f in loose:
+            print(f"  - {f}")
+    return 0
+
+
+def plain(xml):
+    return html.unescape(re.sub(r"<[^>]+>", "", xml))
+
+
+def text_parts(path):
+    """回傳 [(位置, 文字)]；讀不了就回傳 None。"""
+    ext = path.suffix.lower()
+    try:
+        if ext in TEXT_EXT:
+            text = path.read_text(encoding="utf-8-sig", errors="replace")
+            return [(str(n), line) for n, line in enumerate(text.split("\n"), 1)]
+        if ext in ZIP_EXT:
+            parts = []
+            with zipfile.ZipFile(path) as z:
+                for name in z.namelist():
+                    if name.endswith(".xml"):
+                        parts.append((name, plain(z.read(name).decode("utf-8", errors="replace"))))
+            return parts
+    except (OSError, zipfile.BadZipFile):
+        return None
+    return None
+
+
+def outbound_files(cfg, root, given):
+    seen, out = set(), []
+
+    def add(p):
+        if p.is_dir():
+            for q in sorted(p.rglob("*")):
+                add(q)
+        elif p.is_file() and p not in seen and not p.name.startswith((".", "~$")):
+            seen.add(p)
+            out.append(p)
+
+    if given:
+        for g in given:
+            p = Path(g)
+            add(p if p.is_absolute() else (Path.cwd() / p))
+    else:
+        for pattern in (cfg.get("outbound") or {}).get("paths", []):
+            for p in sorted(root.glob(pattern)):
+                add(p)
+    return out
+
+
+def doc_recipients(cfg, rel):
+    """這個檔案屬於哪幾份登記過的文件（看 output 與 source），回傳它們的收件方。"""
+    out = []
+    for doc in cfg.get("documents", []):
+        for key in ("output", "source"):
+            base = (doc.get(key) or "").rstrip("/")
+            if base and (rel == base or rel.startswith(base + "/")):
+                out += [pid for pid in doc.get("to", []) if pid not in out]
+    return out
+
+
+def cmd_outbound(cfg, root, args):
+    pm = party_map(cfg)
+    unknown = [pid for pid in args.to if pid not in pm]
+    if unknown:
+        print(f"parties 裡沒有「{'、'.join(unknown)}」。有的是：{'、'.join(pm) or '（還沒定義）'}", file=sys.stderr)
+        return 2
+    terms = [t for t in (cfg.get("outbound") or {}).get("internal_terms", []) if t]
+    files = outbound_files(cfg, root, args.paths)
+    if not terms and not any(pm[pid]["withhold"] for pid in args.to):
+        print(f"{CONFIG_NAME} 的 outbound.internal_terms 是空的，沒有東西可以比對。先列出不能外流的用語。")
+        return 2
+    hits, unread, checked_for = [], [], {}
+    for p in files:
+        try:
+            rel = p.resolve().relative_to(root).as_posix()
+        except ValueError:
+            rel = str(p)
+        parts = text_parts(p)
+        if parts is None:
+            unread.append(rel)
+            continue
+        # 收件方：指令給了就用指令的；沒給就看這個檔案屬於哪份文件
+        wanted = [(t, "") for t in terms]
+        for pid in args.to or doc_recipients(cfg, rel):
+            if pid == "us" or pid not in pm:
+                continue
+            extra = [t for t in pm[pid]["withhold"] if t]
+            checked_for[pid] = len(extra)
+            wanted += [(t, f"（不給{party_name(pm, pid)}看）") for t in extra]
+        for where, text in parts:
+            low = text.lower()
+            for t, note in wanted:
+                i = low.find(t.lower())
+                if i >= 0:
+                    snippet = text[max(0, i - 15):i + len(t) + 15].replace("\n", " ").strip()
+                    hits.append(f"{rel}:{where}：「{t}」{note}…{snippet}…")
+    for h in hits:
+        print("命中  " + h)
+    if unread:
+        print("沒辦法檢查、要自己打開看的檔案（PDF、圖片、舊格式）：")
+        for u in unread:
+            print(f"  - {u}")
+    print(f"\n檢查了 {len(files) - len(unread)} 個檔案、{len(terms)} 個內部用語：{len(hits)} 處命中，{len(unread)} 個檔案沒辦法檢查")
+    if checked_for:
+        print("依收件方加查：" + "、".join(f"{party_name(pm, pid)}（{n} 個字眼）" for pid, n in checked_for.items()))
+    elif len([pid for pid in pm if pid != "us"]) > 1:
+        print("沒有指定收件方，只查了共通的內部用語。要照收件方查，加 --to <代號>，或在 documents 寫 to。")
+    return 1 if hits else 0
+
+
+# ---------- playbook ----------
+
+def front_matter(path):
+    meta = {}
+    try:
+        lines = path.read_text(encoding="utf-8-sig").split("\n")
+    except OSError:
+        return meta
+    if lines and lines[0].strip() == "---":
+        for line in lines[1:]:
+            if line.strip() == "---":
+                break
+            if ":" in line:
+                k, v = line.split(":", 1)
+                meta[k.strip()] = v.strip()
+    return meta
+
+
+def find_playbook(name, root):
+    """名稱先當成專案裡的路徑找，再找 plugin 附的。"""
+    if root:
+        p = root / name
+        if p.is_file():
+            return p
+    p = PLUGIN_ROOT / "playbooks" / f"{name}.md"
+    return p if p.is_file() else None
+
+
+def cmd_playbooks(cfg, root, args):
+    if args.name:
+        p = find_playbook(args.name, root)
+        if not p:
+            print(f"找不到 playbook「{args.name}」", file=sys.stderr)
+            return 2
+        sys.stdout.write(p.read_text(encoding="utf-8-sig"))
+        return 0
+    enabled = (cfg or {}).get("playbooks", [])
+    print("archkit 附的（* 是這個專案有掛的）：")
+    for p in sorted((PLUGIN_ROOT / "playbooks").glob("*.md")):
+        mark = "*" if p.stem in enabled else " "
+        print(f"{mark} {p.stem}　{front_matter(p).get('description', '')}")
+    local = [n for n in enabled if root and (root / n).is_file()]
+    if local:
+        print("\n專案自己的：")
+        for n in local:
+            print(f"* {n}　{front_matter(root / n).get('description', '')}")
+    print("\n看內容：archkit playbooks <名稱>。要掛上，把名稱（或專案裡的路徑）加進 archkit.json 的 playbooks。")
+    return 0
+
+
+def cmd_config(cfg, root, args):
+    value = {k: v for k, v in cfg.items() if not k.startswith("_")}
+    for part in (args.key.split(".") if args.key else []):
+        if not isinstance(value, dict) or part not in value:
+            print(f"設定裡沒有 {args.key}", file=sys.stderr)
+            return 2
+        value = value[part]
+    print(value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, indent=2))
+    return 0
+
+
+# ---------- init ----------
 
 def cmd_init(args):
     root = Path(args.root or ".").resolve()
     made = []
     cfg_path = root / CONFIG_NAME
     if not cfg_path.exists():
-        cfg_path.write_text(json.dumps(DEFAULT_CONFIG, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        cfg_path.write_text(json.dumps(STARTER_CONFIG, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         made.append(CONFIG_NAME)
-    for rel, body in TEMPLATES.items():
-        p = root / rel
-        if not p.exists():
-            p.parent.mkdir(parents=True, exist_ok=True)
-            p.write_text(body, encoding="utf-8")
-            made.append(rel)
+    try:
+        cfg = load_config(root)
+    except ValueError as e:
+        print(f"{CONFIG_NAME} 讀不了：{e}", file=sys.stderr)
+        return 2
+    custom = []
+    for key, spec in cfg["registers"].items():
+        p = root / spec["path"]
+        if p.exists():
+            continue
+        if spec != DEFAULT_CONFIG["registers"].get(key):
+            custom.append(spec["path"])  # 欄位是自訂的，不知道表頭該長怎樣
+            continue
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(TEMPLATES[key], encoding="utf-8")
+        made.append(spec["path"])
+    if args.layout:
+        for name, _ in LAYOUT:
+            d = root / name
+            if not d.exists():
+                d.mkdir(parents=True)
+                made.append(name + "/")
+        state = root / DEFAULT_CONFIG["state_file"]
+        if not state.exists():
+            state.write_text(STATE_STUB.format(name=root.name), encoding="utf-8")
+            made.append(DEFAULT_CONFIG["state_file"])
     print("建立了：" + "、".join(made) if made else "都已經有了，沒有動任何檔案")
+    if custom:
+        print("這幾份登記表還不存在，欄位又是自訂的，要自己建：" + "、".join(custom))
+    if args.layout:
+        print("\n資料夾各自放什麼：")
+        for name, what in LAYOUT:
+            print(f"  {name}/　{what}")
     return 0
 
+
+# ---------- hook ----------
 
 def cmd_guard():
     """PreToolUse hook。exit 2 會擋下這次工具呼叫，stderr 的文字會交給 Claude。"""
@@ -425,11 +1168,15 @@ def cmd_guard():
         cfg = load_config(root)
     except (ValueError, OSError) as e:
         cfg, external = None, f"{CONFIG_NAME} 讀不了（{e}）"
+    if cfg and cfg["_shape"][0]:  # 形狀不對：保密詞不能信，唯讀範圍能用多少用多少
+        external = f"{CONFIG_NAME} 有問題（{cfg['_shape'][0][0]}）"
+        ro = cfg.get("readonly")
+        cfg = {"readonly": [x for x in ro if isinstance(x, str)] if isinstance(ro, list) else []}
 
     defaults = DEFAULT_CONFIG["external_tools"]
     is_external = any(p in tool for p in (cfg or {}).get("external_tools", defaults))
     if is_external:
-        if cfg is None:  # 保密這一關寧可擋錯
+        if external:  # 保密這一關寧可擋錯
             print(f"archkit：{external}，修好之前不放行對外查詢。", file=sys.stderr)
             return 2
         text = json.dumps(inp, ensure_ascii=False).lower()
@@ -453,7 +1200,7 @@ def cmd_guard():
             rel = p.relative_to(root).as_posix()
         except ValueError:
             return 0
-        hit = next((g for g in cfg.get("readonly", []) if fnmatch.fnmatch(rel, g)), None)
+        hit = matches(rel, cfg.get("readonly", []))
         if hit and p.exists():
             print(
                 f"archkit：{rel} 在唯讀範圍（{hit}），已經存在的檔案不改。"
@@ -465,40 +1212,69 @@ def cmd_guard():
 
 
 def main():
-    if len(sys.argv) > 1 and sys.argv[1] == "guard":
+    if len(sys.argv) > 1 and sys.argv[1] in ("guard", "brief"):
         try:
-            return cmd_guard()
+            return cmd_guard() if sys.argv[1] == "guard" else cmd_brief()
         except Exception:  # hook 自己壞掉不該卡住整個 session
             return 0
 
-    ap = argparse.ArgumentParser(prog="archkit", description="專案登記表的檢查與摘要")
+    ap = argparse.ArgumentParser(prog="archkit", description="專案登記表、文件清單與外寄前檢查")
+    ap.add_argument("--version", action="version", version=f"archkit {plugin_version()}")
     ap.add_argument("--root", help="專案根目錄（預設從目前資料夾往上找 archkit.json）")
     ap.add_argument("--config", help="改用這份設定檔（測試用）")
     ap.add_argument("--today", type=datetime.date.fromisoformat, default=datetime.date.today(), help="把今天當成這一天")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("lint", help="檢查登記表")
-    sub.add_parser("status", help="數字與卡點")
+    p = sub.add_parser("init", help="放一份起手設定檔與空的登記表")
+    p.add_argument("--layout", action="store_true", help="連建議的資料夾與 state file 一起建")
+    sub.add_parser("lint", help="檢查設定與登記表")
+    sub.add_parser("status", help="階段、數字與卡點")
     p = sub.add_parser("open", help="列出還沒結的列")
     p.add_argument("register")
     p.add_argument("--to", help="只看對象含這個字的列")
     p = sub.add_parser("next-id", help="下一個可用編號")
     p.add_argument("register")
     p.add_argument("--count", type=int, default=1)
-    sub.add_parser("init", help="放一份設定檔與空的登記表")
+    p = sub.add_parser("add", help="加一列，編號自動給")
+    p.add_argument("register")
+    p.add_argument("pairs", nargs="*", metavar="欄=值")
+    p = sub.add_parser("set", help="改某一列的欄位")
+    p.add_argument("id")
+    p.add_argument("pairs", nargs="*", metavar="欄=值")
+    sub.add_parser("docs", help="這個專案要寫的文件與範本")
+    p = sub.add_parser("outbound", help="外寄前檢查內部用語")
+    p.add_argument("paths", nargs="*", help="只檢查這些檔案或資料夾（預設是 outbound.paths）")
+    p.add_argument("--to", action="append", default=[], metavar="代號", help="收件的是哪一方（parties 的代號），可以給多次；加查那一方不能看到的字眼")
+    p = sub.add_parser("playbooks", help="列出 playbook，或印出某一份")
+    p.add_argument("name", nargs="?")
+    p = sub.add_parser("config", help="印出實際生效的設定")
+    p.add_argument("key", nargs="?", help="只看某一項，例如 facts.max_age_days")
     args = ap.parse_args()
 
     if args.cmd == "init":
         return cmd_init(args)
     root = Path(args.root).resolve() if args.root else find_root(".")
-    if not root or not (args.config or (root / CONFIG_NAME).is_file()):
+    has_config = bool(root) and (args.config or (root / CONFIG_NAME).is_file())
+    if args.cmd == "playbooks" and not has_config:
+        return cmd_playbooks(None, None, args)
+    if not has_config:
         print(f"找不到 {CONFIG_NAME}。在專案根目錄跑 archkit init，或用 --root 指過去。", file=sys.stderr)
         return 2
     try:
         cfg = load_config(root, args.config)
     except ValueError as e:
-        print(f"{CONFIG_NAME} 不是合法的 JSON：{e}", file=sys.stderr)
+        print(f"{CONFIG_NAME} 讀不了：{e}", file=sys.stderr)
         return 2
-    return {"lint": cmd_lint, "status": cmd_status, "open": cmd_open, "next-id": cmd_next_id}[args.cmd](cfg, root, args)
+    if cfg["_shape"][0] and args.cmd != "lint":  # 形狀不對的設定只讓 lint 跑，由它把問題列出來
+        print(f"{CONFIG_NAME} 有問題，先修好：", file=sys.stderr)
+        for e in cfg["_shape"][0]:
+            print("  " + e, file=sys.stderr)
+        return 2
+    commands = {
+        "lint": cmd_lint, "status": cmd_status, "open": cmd_open, "next-id": cmd_next_id,
+        "add": cmd_add, "set": cmd_set, "docs": cmd_docs, "outbound": cmd_outbound,
+        "playbooks": cmd_playbooks, "config": cmd_config,
+    }
+    return commands[args.cmd](cfg, root, args)
 
 
 if __name__ == "__main__":

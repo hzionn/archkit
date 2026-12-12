@@ -1,25 +1,164 @@
 # archkit.json
 
-放在專案根目錄。最上層的 key 沒寫就用預設值；有寫就整個取代預設值，不會跟預設值合併（例如寫了 `registers`，就要把用得到的登記表全部列出來）。
+專案的設定檔，放在專案根目錄。每個專案不一樣的事、會隨時間變的事都寫在這裡；skill 與指令從這裡讀。
 
-## 最上層
+- 只寫這個專案自己的事。沒寫的 key 用預設值。
+- `archkit config` 印出實際生效的值（含預設值）；`archkit config facts.max_age_days` 只看一項。
+- `archkit init` 產生起手設定；`/archkit:setup` 會問過之後幫你填。
+- 完整的例子在 [examples/archkit.example.json](../examples/archkit.example.json)。
+
+**合併規則。** 最上層的 key 有寫就整個取代預設值（例如寫了 `registers`，就要把用得到的登記表全部列出來）。例外是這幾組：`next`、`writing`、`facts`、`tools`、`diagrams`、`outbound`，只寫其中幾個 key 時，其餘沿用預設值。另一個例外是 `external_tools`：你寫的會加在預設清單後面，預設的拿不掉。
+
+**形狀檢查。** 型別不對（該是陣列卻寫成字串之類）時，除了 `archkit lint` 之外的指令都會拒絕執行並列出問題。不認得的欄位名是提醒，通常是打錯字。
+
+## 這個案子
 
 | key | 預設 | 意思 |
 | --- | --- | --- |
-| `state_file` | `README.md` | 記「目前狀態」的那個檔案。專案只該有一個地方寫現況 |
-| `meetings_dir` | `meetings` | 會議資料夾。一場會一個子資料夾 `YYYY-MM-DD_<slug>` |
-| `registers` | 四份，見下 | 登記表的定義 |
-| `links` | Q 的 `blocks` 欄 ↔ KD 的「關聯」欄 | 兩份登記表之間要互相對得上的關聯 |
-| `scan` | `["**/*.md", "**/*.tsv"]` | `lint` 會到這些檔案裡找「指到不存在的編號」 |
-| `ignore` | `["archived/*", ".git/*"]` | 不掃的路徑。`*` 會跨資料夾，`archived/*` 涵蓋底下所有層 |
-| `ignore_refs` | `[]` | 長得像編號但不是的字，例如 `D365` |
+| `language` | `zh-TW` | 文件與登記表用的語言。skill 寫東西時照這個 |
+| `stages` | 售前、簽約、啟動、設計、建置、驗收、交接 | 這個專案的階段名稱與順序。公司的說法不同就改這裡 |
+| `stage` | 空 | 目前階段，要是 `stages` 裡的一個 |
+| `next` | 空 | 下一個時間點：`date`（`YYYY-MM-DD`）與 `what`。`status` 與開 session 的那一行會顯示還有幾天；過期了 `lint` 會提醒 |
+| `parties` | `{}` | 這個案子有哪幾方、各自是什麼角色，見下 |
+| `vendors` | `[]` | 用到哪幾家廠商的產品，例如 `["Azure"]`。查證時用來決定找哪一家的官方來源 |
+| `history` | `folders` | 變更歷史怎麼留：`folders`（版本資料夾與歸檔）或 `git`。是 `folders` 時 skill 不會提議用 git |
+| `state_file` | `README.md` | 記「目前狀態」的檔案。專案只該有一個地方寫現況 |
+| `meetings_dir` | `meetings` | 會議資料夾。一場會一個子資料夾 `YYYY-MM-DD_<名稱>` |
+
+`parties` 的 key 是各方的代號。`us` 是我方、`customer` 是客戶，這兩個代號固定；其他方的代號自己取，幾方都可以（原廠、代理商、合作廠商、客戶的另一個單位）。每一方：
+
+| 欄位 | 意思 |
+| --- | --- |
+| `name` | 文件裡用的簡稱 |
+| `role` | 這一方在案子裡的角色，自由填寫，例如「原廠」「代理商」「經銷與導入」 |
+| `withhold` | 不能讓這一方看到的字眼。`archkit outbound` 檢查給這一方的檔案時會加查 |
+
+```json
+"parties": {
+  "us": {"name": "範例雲端", "role": "經銷與導入"},
+  "customer": {"name": "範例銀行", "role": "客戶"},
+  "vendor": {"name": "原廠", "role": "原廠", "withhold": ["報價", "折扣"]},
+  "disti": {"name": "範例代理", "role": "代理商", "withhold": ["客戶預算"]}
+}
+```
+
+只有兩方時可以寫簡短的：`{"us": "範例雲端", "customer": "範例銀行"}`。舊寫法的 `"others": ["原廠"]` 還認得，代號就是名稱本身。
+
+## 寫給誰、怎麼寫
+
+| key | 預設 | 意思 |
+| --- | --- | --- |
+| `readers` | `{}` | 這個案子的文件會給哪幾種人看，見下 |
+| `writing.people` | `roles` | 文件裡提到人：`roles`（用角色）或 `names`（用名字） |
+| `writing.rules` | `[]` | 專案自己的寫作規則，一條一句。write-doc 會照著寫 |
+| `terminology` | `{}` | 不要出現的寫法與該用的寫法，例如 `{"甲方": "範例銀行"}`。`lint` 會把出現的地方列成提醒；唯讀範圍裡的檔案不檢查 |
+
+`readers` 的 key 是讀者的代號，文件的 `readers` 欄用它。每一位：
+
+| 欄位 | 意思 |
+| --- | --- |
+| `who` | 是誰：哪一方、什麼角色 |
+| `party` | 是哪一方的人：`parties` 的代號。選填；寫了的話，`lint` 會對文件的收件方 |
+| `knows` | 已經懂什麼、不懂什麼 |
+| `wants` | 讀文件是為了決定什麼、做什麼 |
+| `voice` | 用詞與形式的偏好 |
+
+```json
+"readers": {
+  "customer-it": {
+    "who": "客戶資訊單位的網路與系統工程師",
+    "party": "customer",
+    "knows": "熟地端網路與既有系統，第一次用這朵雲",
+    "wants": "知道自己要配合做什麼、哪天前要做完",
+    "voice": "產品與設定名稱用官方英文；步驟用編號"
+  }
+}
+```
+
+## 文件與 playbook
+
+| key | 預設 | 意思 |
+| --- | --- | --- |
+| `templates_dir` | `templates` | 公司範本放哪裡。archkit 不附範本 |
+| `documents` | `[]` | 這個專案要寫的文件，見下 |
+| `playbooks` | `[]` | 掛上的 playbook。寫 plugin 附的名稱（`archkit playbooks` 列得出來），或專案裡的路徑（`playbooks/ours.md`） |
+
+`documents` 的每一項：
+
+| 欄位 | 必填 | 意思 |
+| --- | --- | --- |
+| `id` | 是 | 短代號，不能重複 |
+| `name` | 是 | 文件名稱 |
+| `sharing` | 是 | `external`（會給對方）或 `internal`（不外流） |
+| `to` | | 寄給哪幾方：`parties` 的代號。`archkit outbound` 會照這裡加查各方的 `withhold`。外部不只一方時，對外文件沒寫會提醒 |
+| `readers` | | 給誰看：`readers` 裡的代號，第一個是主要讀者。對外文件沒寫會提醒；寫了沒定義的代號是錯誤 |
+| `stage` | | 哪個階段要交 |
+| `template` | | 範本的路徑。指到的檔案不存在時 `lint` 會提醒 |
+| `source` | | 原始檔的路徑 |
+| `output` | | 產出放哪裡。內部文件的產出放在外寄範圍裡是錯誤；對外文件的產出不在外寄範圍裡是提醒 |
+| `build` | | 從原始檔產出檔案的指令。沒有就是直接編輯產出檔 |
+| `version` | | 現行版本，例如 `v0.3` |
+| `status` | | 自由填寫，例如「草稿」「已寄出」 |
+
+同一份內容有對外版與內部版時，登記成兩項。給客戶的版本與給原廠的版本內容不同時，也登記成兩項，`to` 各寫各的。
+
+## 保密與外寄
+
+| key | 預設 | 意思 |
+| --- | --- | --- |
 | `confidential_terms` | `[]` | 保密詞。對外查詢的內容出現任何一個就擋下，不分大小寫 |
-| `external_tools` | 網頁搜尋與幾個文件查詢工具 | 工具名稱含這些字串的算「對外」。新接的搜尋工具要加進來 |
-| `readonly` | `[]` | 唯讀範圍。符合的檔案如果已經存在，就不給改；在裡面新增檔案可以 |
+| `external_tools` | 網頁搜尋與各家文件查詢工具 | 工具名稱含這些字串的算「對外」。新接的搜尋工具寫在這裡，會加在預設清單後面 |
+| `readonly` | `[]` | 唯讀範圍。符合的檔案如果已經存在就不給改；在裡面新增檔案可以 |
+| `outbound.paths` | `["deliverables/*"]` | 會寄出去的東西放哪裡。`archkit outbound` 不給路徑時掃這些 |
+| `outbound.internal_terms` | `[]` | 出現在外寄檔案裡就代表內部資訊外流的字眼，例如「人天」「毛利」。對所有收件方都查。是空的話 `archkit outbound` 會拒絕判定通過 |
 
-## registers
+路徑樣式裡的 `*` 會跨資料夾：`inbound/*` 涵蓋底下所有層。
 
-key 是登記表的代號（例如 `Q`），用在 `archkit open Q`、`archkit next-id Q`。副檔名是 `.md` 的當成 Markdown 登記表，其他當成 TSV。
+`archkit outbound` 查兩層字眼：`outbound.internal_terms`（誰都不能看），加上收件方的 `withhold`（那一方不能看）。收件方怎麼決定：指令有給 `--to <代號>` 就用它；沒給的話，檔案落在某份文件的 `output` 或 `source` 底下，就用那份文件的 `to`。
+
+## 查證
+
+| key | 預設 | 意思 |
+| --- | --- | --- |
+| `facts.dir` | `research` | 查證筆記放哪裡 |
+| `facts.max_age_days` | `30` | 查過的事實幾天後要重查。事實登記表裡超過的列，`lint` 會提醒 |
+
+## 工具
+
+archkit 不內建這些工具，只記這個專案用哪一個。
+
+| key | 預設 | 意思 |
+| --- | --- | --- |
+| `tools.diagram` | 空 | 正式的圖用什麼畫，例如 `next-ai-drawio` |
+| `tools.sketch` | 空 | 草圖用什麼畫，例如 `excalidraw` |
+| `tools.docs` | `{}` | 每家廠商的官方文件用哪個工具查，例如 `{"Azure": "Microsoft Learn MCP"}`。沒寫的廠商照 is-it-true 的來源清單 |
+| `diagrams.dir` | `diagrams` | 圖的工作檔放哪裡 |
+| `diagrams.snapshots` | `diagrams/baselines` | 給外部看過的版本留底放哪裡。建議加進 `readonly` |
+| `diagrams.style` | 空 | 這個專案對圖的樣式要求，一句話 |
+
+## 登記表
+
+| key | 預設 | 意思 |
+| --- | --- | --- |
+| `registers` | 五份，見下 | 登記表的定義 |
+| `links` | Q 的 `blocks` 欄 ↔ KD 的「關聯」欄 | 兩份登記表之間要互相對得上的關聯 |
+| `scan` | `["**/*.md", "**/*.tsv"]` | `lint` 會到這些檔案裡找「指到不存在的編號」與不該出現的用語 |
+| `ignore` | `["archived/*", "templates/*", ".git/*"]` | 不掃的路徑 |
+| `ignore_refs` | `[]` | 長得像編號但不是的字，例如 `D365` |
+
+`registers` 的 key 是登記表的代號（例如 `Q`），用在 `archkit open Q`、`archkit add Q`。副檔名是 `.md` 的當成 Markdown 登記表，其他當成 TSV。
+
+預設的五份：
+
+| 代號 | 檔案 | 記什麼 |
+| --- | --- | --- |
+| `D` | `tracking/decisions.tsv` | 定了的事 |
+| `Q` | `tracking/questions.tsv` | 還不知道、要去問的事 |
+| `AI` | `tracking/actions.tsv` | 會後要做的事 |
+| `KD` | `tracking/key-decisions.md` | 要對方點頭的關鍵決策 |
+| `F` | `tracking/facts.tsv` | 查證過的產品事實。選用：沒有這個檔案不算錯 |
+
+既有的專案把 `path` 與欄名指到原本的檔案就好，不用改檔案。
 
 | 欄位 | 必填 | 意思 |
 | --- | --- | --- |
@@ -30,11 +169,15 @@ key 是登記表的代號（例如 `Q`），用在 `archkit open Q`、`archkit n
 | `title` | | 當標題顯示的欄。Markdown 登記表不填就用標題文字 |
 | `status` | | 狀態欄。沒有這一欄的登記表不分「結了沒」 |
 | `closed` | | 哪些狀態值算結了。TSV 要完全相同；Markdown 的狀態是一句話，看開頭 |
-| `unasked` | | 哪些狀態值算「還沒問出去」 |
+| `unasked` | | 哪些狀態值算「還沒問出去」。`archkit add` 沒給狀態時用第一個 |
 | `to` | | 對象欄（要問誰） |
 | `owner` | | 負責人欄 |
 | `due` | | 期限欄，值要以 `YYYY-MM-DD` 開頭才會被拿來算逾期 |
-| `date` | | 日期欄。有填的話 `status` 會列出最近五列 |
+| `date` | | 日期欄。`status` 會列出最近五列；`archkit add` 沒給日期時填今天 |
+| `recheck` | | 查證日期欄。超過 `facts.max_age_days` 天、或沒填日期的列，`lint` 會提醒 |
+| `optional` | | `true` 的話，檔案不存在不算錯 |
+
+事實登記表的欄：`id`、`claim`（主張）、`verdict`（判定）、`source`（官方 URL）、`maturity`（GA 或 Preview）、`checked`（查證日期）、`tested`（有沒有實測）、`used_in`（用在哪份文件）、`note`。
 
 Markdown 登記表的欄位寫成清單：
 
@@ -46,25 +189,37 @@ Markdown 登記表的欄位寫成清單：
 - **關聯**：Q001、Q015
 ```
 
-## links
+`links` 的一項：
 
 ```json
 {"from": "Q", "col": "blocks", "to": "KD", "field": "關聯"}
 ```
 
-意思是：Q 每一列的 `blocks` 欄列出它卡住的 KD；KD 每一項的「關聯」欄列出卡住它的 Q。兩邊要一致，`lint` 會把對不上的列出來。`status` 也用它算「哪個 KD 被最多還沒結的 Q 卡住」。
+意思是：Q 每一列的 `blocks` 欄列出它卡住的 KD；KD 每一項的「關聯」欄列出卡住它的 Q。兩邊要一致。`status` 也用它算「哪個 KD 被最多還沒結的 Q 卡住」。
 
 ## lint 檢查什麼
 
 錯誤（回傳碼 1）：
 
-- 登記表檔案不存在、表頭缺欄、某一列的欄數跟表頭不同
+- `archkit.json` 的型別不對
+- 登記表檔案不存在（`optional` 的除外）、表頭缺欄、某一列的欄數跟表頭不同
 - 編號重複，或不符合 `id` 的樣式
 - `scan` 範圍裡引用了不存在的編號
 - `links` 兩邊對不上
+- `stage` 不在 `stages` 裡；`history`、`writing.people` 寫了不認得的值；`next.date` 不是日期
+- `documents` 缺 `id` 或 `name`、`id` 重複、`sharing` 寫錯、`stage` 不在 `stages` 裡、`readers` 或 `to` 寫了沒定義的代號、內部文件寫了外部的收件方、內部文件的產出放在外寄範圍
+- `readers` 的 `party` 寫了沒定義的代號
+- `playbooks` 列了找不到的 playbook
 
 提醒（不影響回傳碼）：
 
 - 編號跳號
 - 還沒結的列沒填負責人或期限（登記表有設這兩欄才檢查）
 - 有逾期的列
+- 事實超過期限沒重查，或沒有查證日期
+- 出現 `terminology` 列的寫法
+- `next` 的日期已經過了
+- 對外文件沒寫讀者；讀者沒寫 `who`
+- 外部不只一方時，對外文件沒寫收件方；文件的讀者不屬於任何一個收件方
+- `documents` 指到的範本不存在；對外文件的產出不在外寄範圍
+- `archkit.json` 有不認得的欄位

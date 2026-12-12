@@ -11,31 +11,67 @@
 - 公司內部的範本、報價、人天、文件慣例
 - 從某個專案資料夾直接複製過來的腳本（裡面通常寫死了客戶名，要先改成讀設定）
 
-範例一律用編的名字，例如「範例銀行」。
+範例一律用編的名字：「範例銀行」「範例雲端」。
+
+`private/denylist.txt`（不進版控）一行一個不能出現的詞，測試會拿它掃整個 repo。接到新案子，就把客戶與案子的名字加進去。
+
+## 已經定的設計
+
+改之前先想清楚，這幾條是整個 plugin 的前提：
+
+- **plugin 與專案分開。** plugin 放做法與工具；專案的事實只在專案資料夾。plugin 在專案裡只留 `archkit.json`、登記表、agent 指引檔裡的一小段。
+- **不附文件範本。** 範本是公司的，由使用者放進專案的 `templates/`。plugin 只有「這類文件要回答哪些問題」的通用清單（`skills/write-doc/documents.md`）。
+- **核心不分雲、不分產業、不分案型。** skill、指令、agent 裡不寫特定廠商的做法。特定的東西進 `playbooks/` 或專案設定。廠商的官方來源清單只在 `skills/is-it-true/sources.md`。
+- **playbook 只有問題與判斷。** 不寫產品事實（會過期）、不寫客戶的事。
+- **讓設定配合既有的檔案。** 既有專案的登記表不必改欄名或搬位置，用 `archkit.json` 對過去。
+- **寄出去的動作永遠是人做。** skill 只做檢查與判定。
+- **會變的事進 `archkit.json`。** 每個專案不一樣的做法、會隨時間變的狀態，skill 與指令一律從設定讀（`archkit config <key>`），不寫死在 skill 的文字裡。
+- **文件是寫給某一位讀者的。** 讀者定義在設定的 `readers`。在正確的前提下，讀得懂排第一；`cold-reader` 是檢查讀不讀得懂的手段。
+- **不只兩方。** 案子裡有幾方都寫在設定的 `parties`；skill 的文字寫「各方」「收件方」，不假設只有我方與客戶。
+- **工具不內建。** 畫圖與文件查詢的工具由使用者自己接，plugin 只在設定裡記用哪一個。官方文件優先用廠商的查詢工具（MCP）。
 
 ## 什麼時候加東西
 
 - 一件事做過兩次、兩次做法一樣，才收成 skill 或指令。只做過一次的先記在 README 的「之後可能加的」。
-- 能用程式檢查或擋下的規則，寫進 `scripts/archkit.py` 或 hook，不要只寫成 skill 裡的一句話。
-- 一個 skill 只管一件事。變長就拆。
+- 同一條規則在 skill 裡寫到第二次，就改成程式：`lint` 的檢查、hook、或一個指令。規則的落點由強到弱：指令讓錯誤做不出來（`add` 管欄數）→ hook 擋下 → `lint` 指出 → skill 裡的一句話。
+- 一個 skill 只管一件事。變長就把查閱用的內容搬到同資料夾的另一個檔案，從 `SKILL.md` 用連結指過去。
 
 ## 寫 skill
 
-- 用繁體中文、台灣用語、口語。像在跟同事交代事情，不用寫成規格書。
-- `description` 寫清楚什麼時候該用，放使用者實際會講的話。
-- 講判斷的依據，不只列步驟。使用的人要能理解為什麼這樣做。
-- 會改登記表的 skill，一律先列出變更、等使用者確認再寫。
-- skill 裡不寫任何專案的事實。專案的事實在專案自己的資料夾。
+- 繁體中文、台灣用語、口語。像在跟同事交代事情。
+- `description` 是給模型判斷要不要用的：一句講做什麼，再列使用者實際會講的話。每一種情境寫一次。
+- 步驟寫成編號清單，最後寫「做完的樣子」：一句檢查得出來、而且要求做完整的條件（「每一項都對得到編號」，不是「整理完成」）。
+- 寫要做的事。「不要 X」換成「做 Y」；真的需要禁止的才寫禁止。
+- 模型本來就會做的事不寫。每一句都要能改變它的行為。
+- 每個 skill 結尾有「回報」：告訴使用者什麼、先講什麼。
+- 會改登記表的 skill，先列出變更、等使用者確認再寫。TSV 一律用 `archkit add`、`archkit set` 寫。
+- 一個 skill 需要另一個時，講名稱（「用 setup skill」），不寫跨資料夾的路徑。
+- skill 裡不寫任何專案的事實，也不重抄 `archkit.json` 查得到的東西。
+- skill 裡出現「每個專案可能不一樣」的數字、路徑、名稱、做法，就是該進設定的訊號：加一個設定欄位，skill 改成讀它。
 
 ## 改指令與 hook
 
 - `scripts/archkit.py` 只用 Python 標準函式庫，維持單一檔案。
 - 登記表的檔名、欄名、狀態值都從 `archkit.json` 讀，不寫死在程式裡。
-- hook 在沒有 `archkit.json` 的專案裡必須什麼都不做。
+- `archkit init` 寫進專案的只有 `STARTER_CONFIG`。新的設定欄位預設要能讓舊專案照常運作。
+- 新增設定欄位要改四個地方：`DEFAULT_CONFIG`、`SCHEMA`、`docs/config.md`、讀它的 skill 或指令。成組的設定要能只寫其中幾個 key，就加進 `MERGE_KEYS`。
+- hook 在沒有 `archkit.json` 的專案裡必須什麼都不做、什麼都不印。
 - hook 自己出錯時放行，唯一的例外是對外查詢：設定檔讀不了就擋下。
-- 改完跑 `python3 -m unittest discover -s tests -v` 和 `claude plugin validate .`。
+- 每個新指令、每條新檢查都要有測試。
 - 設定欄位有增減，同步改 `docs/config.md` 與 `examples/archkit.example.json`。
+
+## 改完要跑
+
+```bash
+python3 -m unittest discover -s tests
+```
+
+```bash
+claude plugin validate .
+```
+
+`tests/test_repo.py` 會檢查：每個 skill 的 `name` 與資料夾同名、連結指到的檔案存在、playbook 的格式、README 列的 skill 與 playbook 跟實際的一致、denylist。
 
 ## 版本
 
-`.claude-plugin/plugin.json` 的 `version`。新增 skill 或指令調第二碼，修正調第三碼。
+`.claude-plugin/plugin.json` 的 `version`。新增 skill 或指令調第二碼，修正調第三碼。同時在 `CHANGELOG.md` 加一段。
