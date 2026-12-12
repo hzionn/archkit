@@ -9,6 +9,7 @@ archkit add Q 欄=值 ...       加一列，編號自動給
 archkit set Q012 欄=值 ...    改某一列的欄位
 archkit docs                 這個專案要寫的文件：範本、原始檔、產出各在不在
 archkit outbound [--to 代號] [路徑 ...]  外寄前檢查：有沒有內部用語、有沒有不能給收件方看的字眼
+archkit extract <檔案>       把 docx、xlsx、pptx、ODF 或 .drawio 抽成可讀純文字
 archkit playbooks [名稱]      列出 playbook；給名稱就印出內容
 archkit config [key]         印出實際生效的設定（含預設值），例如 archkit config facts.max_age_days
 archkit config --explain [key]   這個設定是什麼形狀、能不能加 key、改了會怎樣
@@ -22,6 +23,7 @@ from pathlib import Path
 
 from .config import find_root, load_config, plugin_version
 from .documents import cmd_docs
+from .extract import cmd_extract
 from .init import cmd_init
 from .lint import cmd_lint
 from .outbound import cmd_outbound
@@ -78,6 +80,8 @@ def main():
         metavar="代號",
         help="收件的是哪一方（parties 的代號），可以給多次；加查那一方不能看到的字眼",
     )
+    p = sub.add_parser("extract", help="把 docx/xlsx/pptx/drawio 抽成純文字")
+    p.add_argument("path", help="要抽取文字的檔案路徑")
     p = sub.add_parser("playbooks", help="列出 playbook，或印出某一份")
     p.add_argument("name", nargs="?")
     p = sub.add_parser("config", help="印出實際生效的設定")
@@ -106,6 +110,8 @@ def main():
 
     if args.cmd == "init":
         return cmd_init(args)
+    if args.cmd == "extract":
+        return cmd_extract(args)
     root = Path(args.root).resolve() if args.root else find_root(".")
     has_config = bool(root) and (args.config or (root / CONFIG_NAME).is_file())
     if args.cmd == "playbooks" and not has_config:

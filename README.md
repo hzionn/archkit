@@ -4,7 +4,7 @@
 
 核心不分雲端廠商、不分產業，也不假設案子只有甲乙雙方。特定類型案子的經驗收在 playbook，需要時才掛上去。
 
-目前是 0.3.3。
+目前是 0.4.0。
 
 ## 裡面有什麼
 
@@ -133,11 +133,12 @@ archkit 預設六份登記表。名稱、路徑、欄位都可以在設定裡改
 | `archkit lint` | 檢查設定與登記表：欄數、重複編號、指到不存在的編號、兩邊對不上的關聯、不該出現的用語、放錯資料夾的文件 |
 | `archkit status` | 顯示目前階段、各登記表統計、被卡最多的關鍵決策、逾期事項與有效備忘 |
 | `archkit open Q [--to 對象]` | 列出還沒結案的項目，可依對象篩選 |
-| `archkit add Q 欄=值 ...` | 新增一筆紀錄，編號、欄數、預設狀態與日期由指令自動處理 |
-| `archkit set Q012 欄=值 ...` | 修改指定編號的欄位，並印出變更前後 |
+| `archkit add Q 欄=值 ...` | 新增一筆紀錄，自動處理編號、欄數、預設狀態、日期驗證與 `Q ↔ KD` 雙向關聯同步 |
+| `archkit set Q012 欄=值 ...` | 修改指定編號的欄位（支援 TSV 與既有 Markdown 登記表小節），驗證日期、提醒未知狀態並同步關聯 |
 | `archkit next-id Q` | 取得下一個可用編號 |
 | `archkit docs` | 列出這個專案要寫的文件，以及範本、原始檔、產出檔各自在不在 |
-| `archkit outbound [--to 代號] [路徑 ...]` | 外寄前掃描：檢查共通內部用語與指定收件方不能看到的字眼，支援 docx、xlsx、pptx 與文字檔 |
+| `archkit outbound [--to 代號] [路徑 ...]` | 外寄前掃描：檢查內部用語、收件方保密字眼，以及 Office 追蹤修訂、註解與檔案屬性；支援 docx、xlsx、pptx、drawio 與文字檔 |
+| `archkit extract <檔案>` | 把 docx、xlsx、pptx、ODF 或 `.drawio` 抽成可讀純文字，方便審閱、冷讀與整理材料（專案外也可用） |
 | `archkit playbooks [名稱]` | 列出所有可用 playbook，或印出指定那一份的內容 |
 | `archkit config [key]` | 印出實際生效的設定（含預設值） |
 | `archkit config --explain [key]` | 說明該欄位的型別、能不能自訂 key、合併規則與修改後的影響 |
@@ -192,7 +193,7 @@ archkit 不內建外部工具；`/archkit:setup` 會偵測當前 session 已接�
 
 ## hook 與檢查擋不到的地方
 
-- 唯讀守門只攔截 `Write`、`Edit` 這類檔案工具，保密詞守門也不攔截 `Bash`；透過 shell 指令改檔或外送資料（例如 `curl`、`gh`）不會被擋。
+- 唯讀守門只攔截 `Write`、`Edit` 這類檔案工具，透過 shell 指令改檔不會被擋；`Bash` 保密詞守門會攔截常見外連指令（`curl`、`wget`、`gh`、`glab`、`az`、`aws`、`gcloud`），但自寫腳本（例如 Python 腳本直接送 HTTP）仍無法涵蓋。
 - 保密詞與內部用語都是字串比對，換成縮寫、別名或譯名就比不到，清單要自己列齊。
 - 哪些工具算「對外」取決於 `external_tools` 設定，新接的搜尋或查詢工具要自己加進去；若本機工具剛好撞名，可加進 `internal_tools` 放行。
 - `outbound` 無法讀取 PDF 與圖片，執行時會把這些檔案列出來，請你人工逐一檢視。

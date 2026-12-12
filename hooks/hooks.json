@@ -3,7 +3,7 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Write|Edit|MultiEdit|NotebookEdit|WebSearch|WebFetch|mcp__.*",
+        "matcher": "Write|Edit|MultiEdit|NotebookEdit|WebSearch|WebFetch|Bash|mcp__.*",
         "hooks": [
           {
             "type": "command",

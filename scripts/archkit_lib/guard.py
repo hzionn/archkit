@@ -4,6 +4,7 @@
 
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -11,6 +12,9 @@ from .config import find_root, load_config, matches
 from .schema import CONFIG_NAME, DEFAULT_CONFIG
 
 WRITE_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
+NET_CMD_RE = re.compile(
+    r"(?:^|[\n;&|(`]|&&|\|\|)\s*(?:[A-Za-z_]\w*=\S+\s+)*(?:env\s+|sudo\s+)*(?:curl|wget|gh|glab|az|aws|gcloud|http|https)\b"
+)
 
 
 def cmd_guard():
@@ -42,9 +46,15 @@ def cmd_guard():
     is_internal = not external and any(
         p in tool for p in (cfg or {}).get("internal_tools", []) if p
     )
-    is_external = not is_internal and (
-        any(p in tool for p in (cfg or {}).get("external_tools", defaults) if p)
-        or (bool(external) and tool.startswith("mcp__"))
+    bash_external = tool == "Bash" and bool(
+        NET_CMD_RE.search(str(inp.get("command") or ""))
+    )
+    is_external = bash_external or (
+        not is_internal
+        and (
+            any(p in tool for p in (cfg or {}).get("external_tools", defaults) if p)
+            or (bool(external) and tool.startswith("mcp__"))
+        )
     )
     if is_external:
         if external:  # 保密這一關寧可擋錯

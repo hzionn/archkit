@@ -1,5 +1,14 @@
 # 改了什麼
 
+## 0.4.0
+
+補齊寫入防呆、雙向關聯同步、Office 純文字抽取與 Bash 外連守門：
+
+- `archkit extract <檔案>`：新指令，以純標準函式庫抽取 `.docx`（段落與表格）、`.pptx`（投影片與備忘）、`.xlsx`（工作表與儲存格）、ODF 與壓縮 `.drawio` 的可讀純文字；專案外也能執行，供 `cold-reader`、`doc-reviewer` 與 `after-meeting` 直接讀取 Office 檔。
+- `archkit add` / `archkit set`：驗證日期欄（`due`/`date`/`recheck`）須以 `YYYY-MM-DD` 開頭；對不在已知狀態集合裡的值印出拼寫提醒；`archkit set` 支援直接修改既有 Markdown 登記表小節欄位（如 `KD-01` 的狀態）；更新 `links` 欄位（如 `Q` 的 `blocks`）時自動雙向同步目標 Markdown 登記表的關聯欄。
+- `guard`（PreToolUse hook）：新增 `Bash` 外連命令（`curl`、`wget`、`gh`、`glab`、`az`、`aws`、`gcloud` 等）的保密詞檢查，僅比對命令位置，不誤攔本機指令與參數。
+- 新增 `bin/archkit.cmd` 支援 Windows 執行。
+
 ## 0.3.3
 
 強化外寄檢查、守門、agent 權限、設定指令與 `setup` 輕量開工流程：

@@ -105,6 +105,35 @@ class GuardTest(unittest.TestCase):
         p.write("archkit.json", "{ 壞掉")
         self.assertEqual(p.guard("mcp__custom__anything", {"q": "hello"}).returncode, 2)
 
+    def test_bash_blocks_external_cli_with_confidential_term_only(self):
+        p = Project()
+        self.assertEqual(
+            p.guard(
+                "Bash", {"command": 'curl "https://api.example.com?q=範例銀行"'}
+            ).returncode,
+            2,
+        )
+        self.assertEqual(
+            p.guard(
+                "Bash", {"command": 'echo ok && gh search issues "Example Bank"'}
+            ).returncode,
+            2,
+        )
+        self.assertEqual(
+            p.guard(
+                "Bash", {"command": 'archkit add Q question="範例銀行用 az 登入"'}
+            ).returncode,
+            0,
+        )
+        self.assertEqual(
+            p.guard("Bash", {"command": 'grep "範例銀行" notes.md'}).returncode, 0
+        )
+        p.write("archkit.json", "{ 壞掉")
+        self.assertEqual(
+            p.guard("Bash", {"command": "curl https://example.com"}).returncode, 2
+        )
+        self.assertEqual(p.guard("Bash", {"command": "archkit lint"}).returncode, 0)
+
     def test_noop_outside_archkit_project(self):
         with tempfile.TemporaryDirectory() as d:
             payload = json.dumps(
