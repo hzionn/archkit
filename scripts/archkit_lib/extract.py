@@ -1,212 +1,119 @@
-"""archkit extract：把 Office（docx/xlsx/pptx/ODF）與 .drawio 成品抽成可讀純文字，供審閱與冷讀使用。"""
+"""archkit extract：把 Office（docx/xlsx/pptx/ODF）與 .drawio 抽成可讀純文字，供審閱與冷讀使用。
+
+抽不到或沒把握的事（圖片裡的字、猜出來的順序）印在 stderr，不混進內容。"""
 
 import base64
 import html
 import re
 import sys
 import urllib.parse
-import xml.etree.ElementTree as ET
 import zipfile
 import zlib
 from pathlib import Path
+from xml.etree.ElementTree import ParseError
 
-from .outbound import DIAGRAM_RE, TEXT_EXT
+from .docx import docx_lines
+from .odf import odf_lines
+from .ooxml import local, parse_xml
+from .outbound import TEXT_EXT
+from .pptx import pptx_lines
+from .xlsx import xlsx_lines
 
-
-def local(tag):
-    return tag.rsplit("}", 1)[-1]
-
-
-def para_text(elem, text_tag="t"):
-    buf = []
-    for node in elem.iter():
-        name = local(node.tag)
-        if name == text_tag and node.text:
-            buf.append(node.text)
-        elif name == "tab":
-            buf.append("\t")
-        elif name in ("br", "cr"):
-            buf.append("\n")
-    return "".join(buf).strip()
+READERS = {
+    **dict.fromkeys((".docx", ".docm", ".dotx", ".dotm"), docx_lines),
+    **dict.fromkeys((".pptx", ".pptm", ".ppsx", ".ppsm", ".potx", ".potm"), pptx_lines),
+    **dict.fromkeys((".xlsx", ".xlsm", ".xltx", ".xltm"), xlsx_lines),
+    **dict.fromkeys((".odt", ".ods", ".odp"), odf_lines),
+}
+OLE_MAGIC = b"\xd0\xcf\x11\xe0"  # 舊版二進位格式，或是加了密碼的 Office 檔
 
 
-def extract_docx(z):
-    lines = []
-    if "word/document.xml" not in z.namelist():
-        return lines
-    root = ET.fromstring(z.read("word/document.xml"))
-    body = next((e for e in root.iter() if local(e.tag) == "body"), root)
-    containers = list(body) if local(body.tag) == "body" else [body]
-    for child in containers:
-        kind = local(child.tag)
-        if kind == "p":
-            t = para_text(child)
-            if t:
-                lines.append(t)
-        elif kind == "tbl":
-            for tr in child:
-                if local(tr.tag) != "tr":
-                    continue
-                cells = [
-                    " ".join(
-                        para_text(p) for p in tc if local(p.tag) == "p" and para_text(p)
-                    )
-                    for tc in tr
-                    if local(tc.tag) == "tc"
-                ]
-                if any(cells):
-                    lines.append(" | ".join(cells))
-        else:
-            t = para_text(child)
-            if t:
-                lines.append(t)
-    return lines
+def clean_label(value):
+    text = html.unescape(re.sub(r"<[^>]+>", " ", value or ""))  # 標籤是 HTML 排版
+    return re.sub(r"\s+", " ", text).strip()
 
 
-def extract_pptx(z):
-    lines = []
-    slides = sorted(
-        (int(m.group(1)), name)
-        for name in z.namelist()
-        for m in [re.fullmatch(r"ppt/slides/slide(\d+)\.xml", name)]
-        if m
-    )
-    for num, name in slides:
-        root = ET.fromstring(z.read(name))
-        body = [
-            para_text(p) for p in root.iter() if local(p.tag) == "p" and para_text(p)
-        ]
-        lines.append(f"## Slide {num}")
-        lines.extend(body)
-        note_name = f"ppt/notesSlides/notesSlide{num}.xml"
-        if note_name in z.namelist():
-            nroot = ET.fromstring(z.read(note_name))
-            notes = [
-                para_text(p)
-                for p in nroot.iter()
-                if local(p.tag) == "p" and para_text(p)
+def diagram_model(diagram):
+    """<diagram> 裡的圖：直接放 XML，或是壓縮過再 base64 的字串。"""
+    for child in diagram:
+        if local(child.tag) == "mxGraphModel":
+            return child
+    raw = (diagram.text or "").strip()
+    if not raw:
+        return None
+    inflated = zlib.decompress(base64.b64decode(raw), -15)
+    xml = urllib.parse.unquote(inflated.decode("utf-8", errors="replace"))
+    return parse_xml(xml.encode("utf-8"), "diagram")
+
+
+def diagram_lines(model):
+    """一頁圖：先列每個圖形的文字，再列誰連到誰。"""
+    owner = {}  # 有自訂屬性的圖形包在 <object> 裡，文字在它的 label
+    for obj in model.iter():
+        if local(obj.tag) in ("object", "UserObject"):
+            owner.update({id(c): obj for c in obj if local(c.tag) == "mxCell"})
+    cells = []
+    for cell in model.iter():
+        if local(cell.tag) == "mxCell":
+            obj = owner.get(id(cell))
+            label = obj.attrib.get("label") if obj is not None else cell.get("value")
+            cid = (obj if obj is not None else cell).attrib.get("id", "")
+            cells.append((cid, cell, clean_label(label)))
+    edges = {cid for cid, cell, _ in cells if cell.get("edge") == "1"}
+    names = {cid: text for cid, cell, text in cells if cid not in edges}
+    on_edge = {}  # 連線上的字可能是掛在線底下的另一個圖形
+    for _, cell, text in cells:
+        if text and cell.get("parent") in edges:
+            on_edge.setdefault(cell.get("parent"), []).append(text)
+    lines = [
+        f"- {text}"
+        for cid, cell, text in cells
+        if text and cid not in edges and cell.get("parent") not in edges
+    ]
+    links = []
+    for cid, cell, text in cells:
+        if cid in edges:
+            ends = [
+                names.get(cell.get(k))
+                or ("（沒有文字的圖形）" if cell.get(k) else "（沒接上）")
+                for k in ("source", "target")
             ]
-            if notes:
-                lines.append("[備忘] " + " / ".join(notes))
-        lines.append("")
-    return lines
+            said = "、".join([text] * bool(text) + on_edge.get(cid, []))
+            links.append(f"- {ends[0]} → {ends[1]}" + (f"：{said}" if said else ""))
+    return lines + (["連線：", *links] if links else [])
 
 
-def extract_xlsx(z):
-    shared = []
-    if "xl/sharedStrings.xml" in z.namelist():
-        sroot = ET.fromstring(z.read("xl/sharedStrings.xml"))
-        for si in sroot:
-            if local(si.tag) == "si":
-                shared.append(
-                    "".join(
-                        t.text or "" for t in si.iter() if local(t.tag) == "t"
-                    ).strip()
-                )
-    names = []
-    if "xl/workbook.xml" in z.namelist():
-        wroot = ET.fromstring(z.read("xl/workbook.xml"))
-        for sh in wroot.iter():
-            if local(sh.tag) == "sheet" and sh.attrib.get("name"):
-                names.append(sh.attrib["name"])
-    sheets = sorted(
-        (int(m.group(1)), name)
-        for name in z.namelist()
-        for m in [re.fullmatch(r"xl/worksheets/sheet(\d+)\.xml", name)]
-        if m
-    )
+def drawio_lines(path, notes):
+    root = parse_xml(path.read_bytes(), path.name)
+    if local(root.tag) == "mxGraphModel":
+        return diagram_lines(root)
     lines = []
-    for idx, (num, name) in enumerate(sheets):
-        title = names[idx] if idx < len(names) else f"Sheet {num}"
-        lines.append(f"## {title}")
-        root = ET.fromstring(z.read(name))
-        for row in root.iter():
-            if local(row.tag) != "row":
-                continue
-            vals = []
-            for c in row:
-                if local(c.tag) != "c":
-                    continue
-                ctype = c.attrib.get("t", "")
-                val = ""
-                if ctype == "s":
-                    v = next((e.text for e in c if local(e.tag) == "v"), None)
-                    if v is not None and v.isdigit() and int(v) < len(shared):
-                        val = shared[int(v)]
-                elif ctype == "inlineStr":
-                    val = "".join(
-                        e.text or "" for e in c.iter() if local(e.tag) == "t"
-                    ).strip()
-                else:
-                    v = next((e.text for e in c if local(e.tag) == "v"), None)
-                    val = (v or "").strip()
-                vals.append(val)
-            if any(vals):
-                lines.append("\t".join(vals))
+    for num, diagram in enumerate(
+        (d for d in root.iter() if local(d.tag) == "diagram"), 1
+    ):
+        model = diagram_model(diagram)
+        lines.append(f"## {diagram.attrib.get('name') or f'Diagram {num}'}")
+        lines.extend(diagram_lines(model) if model is not None else [])
         lines.append("")
+    if not lines:
+        raise ValueError("裡面沒有 <diagram>，不像 draw.io 的檔案")
     return lines
 
 
-def extract_odf(z):
-    if "content.xml" not in z.namelist():
-        return []
-    root = ET.fromstring(z.read("content.xml"))
-    lines = []
-    for elem in root.iter():
-        if local(elem.tag) in ("h", "p"):
-            text = "".join(elem.itertext()).strip()
-            if text:
-                lines.append(text)
-    return lines
-
-
-def extract_drawio(path):
-    text = path.read_text(encoding="utf-8-sig", errors="replace")
-    lines = []
-    names = re.findall(r'<diagram\b[^>]*name="([^"]*)"', text, re.I)
-    for idx, body in enumerate(DIAGRAM_RE.findall(text)):
-        raw = body.strip()
-        if not raw:
-            continue
-        if raw.startswith("<"):
-            xml = raw
-        else:
-            inflated = zlib.decompress(base64.b64decode(raw), -15)
-            xml = urllib.parse.unquote(inflated.decode("utf-8", errors="replace"))
-        title = names[idx] if idx < len(names) else f"Diagram {idx + 1}"
-        lines.append(f"## {title}")
-        root = ET.fromstring(xml)
-        for cell in root.iter():
-            val = cell.attrib.get("value", "")
-            if not val:
-                continue
-            cleaned = re.sub(r"<[^>]+>", " ", html.unescape(val))
-            cleaned = re.sub(r"\s+", " ", cleaned).strip()
-            if cleaned:
-                lines.append(f"- {cleaned}")
-        lines.append("")
-    return lines
-
-
-def extract_file(path):
+def extract_file(path, notes):
+    """回傳純文字；不支援的格式回傳 None。notes 收抽不到或沒把握的事。"""
     ext = path.suffix.lower()
     if ext in TEXT_EXT:
         return path.read_text(encoding="utf-8-sig", errors="replace")
     if ext == ".drawio":
-        return "\n".join(extract_drawio(path)).strip() + "\n"
-    if ext in (".docx", ".docm"):
-        with zipfile.ZipFile(path) as z:
-            return "\n".join(extract_docx(z)).strip() + "\n"
-    if ext in (".pptx", ".pptm"):
-        with zipfile.ZipFile(path) as z:
-            return "\n".join(extract_pptx(z)).strip() + "\n"
-    if ext in (".xlsx", ".xlsm"):
-        with zipfile.ZipFile(path) as z:
-            return "\n".join(extract_xlsx(z)).strip() + "\n"
-    if ext in (".odt", ".ods", ".odp"):
-        with zipfile.ZipFile(path) as z:
-            return "\n".join(extract_odf(z)).strip() + "\n"
-    return None
+        return "\n".join(drawio_lines(path, notes)).strip() + "\n"
+    if ext not in READERS:
+        return None
+    with path.open("rb") as f:
+        if f.read(4) == OLE_MAGIC:
+            raise ValueError("這是加了密碼的檔案或舊版二進位格式，解開或另存新檔再抽")
+    with zipfile.ZipFile(path) as z:
+        return "\n".join(READERS[ext](z, notes)).strip() + "\n"
 
 
 def cmd_extract(args):
@@ -215,9 +122,18 @@ def cmd_extract(args):
     if not target.is_file():
         print(f"找不到檔案：{args.path}", file=sys.stderr)
         return 2
+    notes = []
     try:
-        out = extract_file(target)
-    except (OSError, zipfile.BadZipFile, ET.ParseError, ValueError, zlib.error) as e:
+        out = extract_file(target, notes)
+    except (
+        OSError,
+        zipfile.BadZipFile,
+        ParseError,
+        ValueError,
+        zlib.error,
+        RuntimeError,  # 壓縮檔裡的項目要密碼、XML 巢狀深到爆
+        NotImplementedError,  # 沒看過的壓縮方式
+    ) as e:
         print(f"讀取 {args.path} 失敗：{e}", file=sys.stderr)
         return 2
     if out is None:
@@ -226,5 +142,11 @@ def cmd_extract(args):
             file=sys.stderr,
         )
         return 2
+    if not out.strip():
+        notes.append("沒有抽到任何文字：檔案是空的，或內容都是圖片。")
+    if hasattr(sys.stdout, "reconfigure"):  # Windows 的管線預設不是 UTF-8
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     sys.stdout.write(out)
+    for note in notes:
+        print(f"提醒：{note}", file=sys.stderr)
     return 0
