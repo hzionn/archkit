@@ -22,7 +22,7 @@
 
 ## Amazon Web Services
 
-**查詢工具：** AWS MCP Server。這次用到的工具有 `search_documentation`（找，回傳的是頁面原文片段）、`read_documentation`（讀整頁）、`get_regional_availability`（查某個產品、API 或 CloudFormation 資源在某個區域有沒有）、`list_regions`。產品頁：https://aws.amazon.com/products/developer-tools/agent-toolkit-for-aws/
+**查詢工具：** AWS MCP Server。常用工具有 `search_documentation`（找，回傳頁面原文片段）、`read_documentation`（讀整頁）、`get_regional_availability`（查某個產品、API 或 CloudFormation 資源在指定區域有沒有）、`list_regions`。產品頁：https://aws.amazon.com/products/developer-tools/agent-toolkit-for-aws/
 
 | 用途 | 網址 |
 | --- | --- |

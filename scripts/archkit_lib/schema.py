@@ -246,7 +246,7 @@ EFFECTS = {
     "readers": "write-doc 與 cold-reader 照這裡的描述寫與讀。文件的 readers 要對得到這裡的代號，刪掉或改代號會讓 lint 報錯。",
     "writing": "write-doc 之後寫的內容照這裡的規則。既有的文件不會跟著改。",
     "facts": "max_age_days 調小，事實登記表裡會有更多列被 lint 列為該重查。",
-    "tools": "只記用哪個工具，skill 照著選。工具本身要另外接上；寫了沒接的工具不會有作用。",
+    "tools": "只記用哪個工具，skill 照著選。工具本身要另外接上；寫了沒接的工具不會有作用。mermaid 例外，不用接。",
     "diagrams": "draw-it 把圖與留底放到這些路徑。改路徑不會搬既有的檔案；留底的路徑建議同時加進 readonly。",
     "state_file": "status 與 where-are-we 讀這個檔案當現況。舊檔案的內容不會被搬過去。",
     "meetings_dir": "before-meeting、after-meeting 在這裡建會議資料夾。既有的會議資料夾不會被搬。",

@@ -20,6 +20,8 @@ TEXT_EXT = {
     ".xml",
     ".svg",
     ".drawio",
+    ".mmd",
+    ".mermaid",
     ".yaml",
     ".yml",
 }

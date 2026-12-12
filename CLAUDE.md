@@ -15,22 +15,22 @@
 
 `private/denylist.txt`（不進版控）一行一個不能出現的詞，測試會拿它掃整個 repo。接到新案子，就把客戶與案子的名字加進去。
 
-## 已經定的設計
+## 已經定案的設計
 
-改之前先想清楚，這幾條是整個 plugin 的前提：
+動手改之前先想清楚，這幾條是整個 plugin 的根本前提：
 
-- **plugin 與專案分開。** plugin 放做法與工具；專案的事實只在專案資料夾。plugin 在專案裡只留 `archkit.json`、登記表、agent 指引檔裡的一小段。
-- **不附文件範本。** 範本是公司的，由使用者放進專案的 `templates/`。plugin 只有「這類文件要回答哪些問題」的通用清單（`skills/write-doc/documents.md`）。
-- **核心不分雲、不分產業、不分案型。** skill、指令、agent 裡不寫特定廠商的做法。特定的東西進 `playbooks/` 或專案設定。廠商的官方來源清單只在 `skills/is-it-true/sources.md`。
-- **playbook 只有問題與判斷。** 不寫產品事實（會過期）、不寫客戶的事。
-- **讓設定配合既有的檔案。** 既有專案的登記表不必改欄名或搬位置，用 `archkit.json` 對過去。
-- **寄出去的動作永遠是人做。** skill 只做檢查與判定。
-- **會變的事進 `archkit.json`。** 每個專案不一樣的做法、會隨時間變的狀態，skill 與指令一律從設定讀（`archkit config <key>`），不寫死在 skill 的文字裡。
-- **文件是寫給某一位讀者的。** 讀者定義在設定的 `readers`。在正確的前提下，讀得懂排第一；`cold-reader` 是檢查讀不讀得懂的手段。
-- **使用者講的話不是都進設定。** 設定放整個案子都成立、且有指令或檢查要讀的事；一段時間內有效的事進備忘（登記表 `N`，帶到期日）；拿不準先進備忘。分流的規則在 remember skill。
-- **能不能改，問指令。** 設定的形狀與副作用寫在程式裡（`SCHEMA`、`EFFECTS`），skill 用 `archkit config --explain` 查、用 `--set` 改；skill 的文字不重抄欄位清單。沒有東西會讀的 key 不收。
-- **不只兩方。** 案子裡有幾方都寫在設定的 `parties`；skill 的文字寫「各方」「收件方」，不假設只有我方與客戶。
-- **工具不內建。** 畫圖與文件查詢的工具由使用者自己接，plugin 只在設定裡記用哪一個。官方文件優先用廠商的查詢工具（MCP）。
+- **plugin 與專案分開。** plugin 只放方法與工具，專案資料全部留在專案資料夾。專案裡只會多出 `archkit.json`、登記表，以及 agent 指引檔裡的一小段。
+- **不附文件範本。** 範本屬於各公司，由使用者放進專案的 `templates/`。plugin 只提供「各類文件要回答哪些問題」的通用清單（`skills/write-doc/documents.md`）。
+- **核心不分雲、不分產業、不分案型。** skill、指令與 agent 裡不寫死特定廠商做法；特定領域的經驗放進 `playbooks/` 或專案設定。各廠商官方來源清單集中放在 `skills/is-it-true/sources.md`。
+- **playbook 只放問題與判斷。** 不寫產品事實（會過期），也不寫客戶內容。
+- **讓設定配合既有檔案。** 既有專案的登記表不必改欄名或搬路徑，用 `archkit.json` 對應過去即可。
+- **外寄永遠由人執行。** skill 只做檢查與判定，不代替使用者寄出。
+- **會變的事集中進 `archkit.json`。** 因案而異的做法與會變動的狀態，skill 與指令一律從設定讀（`archkit config <key>`），不寫死在 skill 文字裡。
+- **每份文件都有明確讀者。** 讀者定義在設定的 `readers`。正確是前提，讀得懂排第一；`cold-reader` 是檢驗可讀性的手段。
+- **使用者講的話不是全都進設定。** 整個案子都成立、且有指令或檢查要讀的事才進設定；一段時間內有效的事進備忘（登記表 `N`，帶到期日）；拿不準就先進備忘。分流規則寫在 remember skill。
+- **能不能設定，問指令不靠記憶。** 設定的形狀與影響寫在程式裡（`SCHEMA`、`EFFECTS`），skill 用 `archkit config --explain` 查詢、用 `--set` 修改，不在 skill 文字裡重抄欄位表。沒有程式會讀的 key 不收。
+- **不只兩方。** 案子裡有幾方都寫在 `parties`；skill 文字一律寫「各方」「收件方」，不假設只有我方與客戶。
+- **工具不內建。** 畫圖與官方文件查詢工具由使用者自行接上，plugin 只在設定裡記用哪一個；查官方文件優先用廠商的查詢工具（MCP）。
 
 ## 什麼時候加東西
 
@@ -72,11 +72,10 @@
 - 檔案有長度上限（`tests/test_repo.py` 的 `SizeTest`）：Python 模組 300 行、`SKILL.md` 120 行。超過就拆，不調高上限。行數以 `ruff format` 排版之後為準。排版用 ruff 的預設值；`ruff.toml` 只多開 import 排序的檢查。
 - 登記表的檔名、欄名、狀態值都從 `archkit.json` 讀，不寫死在程式裡。
 - `archkit init` 寫進專案的只有 `STARTER_CONFIG`。新的設定欄位預設要能讓舊專案照常運作。
-- 新增設定欄位要改五個地方：`schema.py` 的 `DEFAULT_CONFIG`、`SCHEMA`、`EFFECTS`（改了會怎樣，`archkit config --explain` 印的就是它），加上 `docs/config.md` 與讀它的 skill 或指令。成組的設定要能只寫其中幾個 key，就加進 `MERGE_KEYS`。
-- hook 在沒有 `archkit.json` 的專案裡必須什麼都不做、什麼都不印。
-- hook 自己出錯時放行，唯一的例外是對外查詢：設定檔讀不了就擋下。
-- 每個新指令、每條新檢查都要有測試。
-- 設定欄位有增減，同步改 `docs/config.md` 與 `examples/archkit.example.json`。
+- 新增設定欄位要同步改六個地方：`schema.py` 的 `DEFAULT_CONFIG`、`SCHEMA`、`EFFECTS`（修改影響，`archkit config --explain` 會印出來），加上 `docs/config.md`、`examples/archkit.example.json`，以及讀取它的 skill 或指令。成組設定若需支援只寫部分子欄位，記得加進 `MERGE_KEYS`。
+- hook 在沒有 `archkit.json` 的專案裡必須完全靜默，不做任何動作也不印任何輸出。
+- hook 自身發生錯誤時預設放行，唯一例外是對外查詢：設定檔讀不了就擋下。
+- 每個新指令與每條新檢查都要補測試。
 
 ## 改完要跑
 

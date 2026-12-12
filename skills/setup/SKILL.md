@@ -19,7 +19,7 @@ archkit 裝在專案資料夾外面。專案裡只會多三樣：`archkit.json`�
 
 - `archkit.json`：有的話這次是調整，跑 `archkit lint` 與 `archkit config` 看現狀。
 - 現況寫在哪個檔案。
-- 長得像登記表的檔案：決策紀錄、待確認事項、會後事項、關鍵決策、查證過的事實。記下路徑、表頭、狀態欄實際出現過哪些值。
+- 長得像登記表的檔案：決策紀錄、待確認事項、會後事項、關鍵決策、查證過的事實、備忘。記下路徑、表頭、狀態欄實際出現過哪些值。
 - 會議資料夾、別人給的檔案、要寄出去的東西、不能外流的東西、架構圖，各放在哪。
 - 文件範本：有沒有 `templates/` 或類似的資料夾。
 - `CLAUDE.md`、`AGENTS.md`，以及裡面已經寫下的專案規則。
@@ -69,7 +69,7 @@ archkit 裝在專案資料夾外面。專案裡只會多三樣：`archkit.json`�
 
 **G. 工具與查證。**
 
-- 正式的圖與草圖各用什麼工具（`tools.diagram`、`tools.sketch`），圖放哪、留底放哪、樣式要求（`diagrams`）。
+- 正式的圖與草圖各用什麼工具（`tools.diagram`、`tools.sketch`；session 裡沒有畫圖工具就填 `mermaid`），圖放哪、留底放哪、樣式要求（`diagrams`）。
 - 每家廠商的官方文件用哪個工具查（`tools.docs`）。第 1 步看到 session 裡有對應的查詢工具就填上；新接的查詢工具名稱要在 `external_tools` 裡，保密詞才擋得到。
 - 查證過的事實多久要重查（`facts.max_age_days`）、查證筆記放哪（`facts.dir`）。
 
@@ -113,4 +113,4 @@ archkit 裝在專案資料夾外面。專案裡只會多三樣：`archkit.json`�
 - 專案裡多了什麼、改了什麼。
 - 守門從現在起會擋什麼：哪些詞、哪些路徑。
 - 留空的欄位，以及各自什麼時候該補。
-- 下一步：掛了 playbook 的話，建議用 playbook skill 把該問的事對進登記表；要開會就用 before-meeting。
+- 下一步：掛了 playbook 的話，建議用 playbook skill 把該問的事對進登記表；要開會就用 before-meeting skill。

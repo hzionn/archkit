@@ -195,6 +195,15 @@ class OutboundTest(unittest.TestCase):
         self.assertIn("deliverables/sow.pdf", r.stdout)
         self.assertIn("檢查了 2 個檔案", r.stdout)
 
+    def test_reads_mermaid_source(self):
+        p = Project(
+            config=DOCS,
+            extra={"deliverables/flow.mmd": "flowchart LR\n  A[毛利 30%] --> B\n"},
+        )
+        r = p.run("outbound")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("deliverables/flow.mmd:2：「毛利」", r.stdout)
+
     def test_checks_a_given_file_outside_outbound_paths(self):
         p = Project(
             config=DOCS,

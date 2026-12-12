@@ -1,26 +1,26 @@
 # archkit.json
 
-專案的設定檔，放在專案根目錄。每個專案不一樣的事、會隨時間變的事都寫在這裡；skill 與指令從這裡讀。
+專案的設定檔，放在專案根目錄。每個專案不一樣的事、以及會隨時間變動的事都集中在這裡，所有 skill 與指令統一從這裡讀。
 
-- 只寫這個專案自己的事。沒寫的 key 用預設值。
-- `archkit config` 印出實際生效的值（含預設值）；`archkit config facts.max_age_days` 只看一項。
-- `archkit init` 產生起手設定；`/archkit:setup` 會問過之後幫你填。
-- 之後要改，用 `/archkit:remember` 講要什麼，或自己下指令。暫時的事不進設定，記成備忘（登記表 `N`）：
+- 只寫這個專案自己的設定，沒寫的欄位沿用預設值。
+- `archkit config` 印出實際生效的完整設定（含預設值）；`archkit config facts.max_age_days` 可單獨查看一項。
+- `archkit init` 會產生起手設定；`/archkit:setup` 會逐項確認後幫你填好。
+- 完整設定範例見 [examples/archkit.example.json](../examples/archkit.example.json)。
+- 之後要改設定，直接用 `/archkit:remember` 講需求，或自己下指令。暫時性的事不進設定，記成備忘（登記表 `N`）：
 
 | 指令 | 做什麼 |
 | --- | --- |
-| `archkit config --explain [key]` | 這個設定是什麼形狀、能不能自己加 key、合併規則、改了會怎樣。不帶 key 列出全部 |
-| `archkit config --set key=值` | 在副本上改、驗過才寫入。值是 JSON，不是 JSON 就當字串。可以給多次 |
-| `archkit config --set key+=值` | 加進陣列。沒寫過的陣列從目前生效的清單往上加 |
-| `archkit config --unset key` | 從設定檔拿掉，回到預設值 |
-| `--dry-run` | 只顯示改前改後、副作用、會多出的提醒，不寫入 |
+| `archkit config --explain [key]` | 說明該設定的型別、能不能自訂 key、合併規則與修改後的影響；不帶 key 列出全部 |
+| `archkit config --set key=值` | 在副本上修改並驗證，通過才寫入。值優先當 JSON 解析，不是 JSON 就當字串；可重複指定多個 |
+| `archkit config --set key+=值` | 追加進陣列；若該陣列原本沒寫過，會從目前生效的預設清單往上加 |
+| `archkit config --unset key` | 從設定檔移除該欄位，恢復預設值 |
+| `--dry-run` | 只顯示改前改後、影響範圍與新增提醒，不寫入檔案 |
 
-`--set` 的回傳碼：`0` 寫入了；`1` 這樣改會弄壞（型別不對，或 `lint` 會多出錯誤），沒有寫入；`3` archkit 不認得這個欄位，沒有寫入。用指令寫入會把檔案重新排版成兩格縮排。
-- 完整的例子在 [examples/archkit.example.json](../examples/archkit.example.json)。
+`--set` 的回傳碼：`0` 表示已寫入；`1` 表示會弄壞設定（型別不符或導致 `lint` 新增錯誤），未寫入；`3` 表示 archkit 不認得該欄位，未寫入。透過指令寫入時，檔案會自動以兩格縮排重新排版。
 
-**合併規則。** 最上層的 key 有寫就整個取代預設值（例如寫了 `registers`，就要把用得到的登記表全部列出來）。例外是這幾組：`next`、`writing`、`facts`、`tools`、`diagrams`、`outbound`，只寫其中幾個 key 時，其餘沿用預設值。另一個例外是 `external_tools`：你寫的會加在預設清單後面，預設的拿不掉。
+**合併規則。** 最上層的 key 只要有寫，就會整組取代預設值（例如自行定義 `registers` 時，要把所有會用到的登記表一併列出）。例外是以下六組：`next`、`writing`、`facts`、`tools`、`diagrams`、`outbound`，只寫其中幾個子欄位時，其餘沿用預設值。另一個例外是 `external_tools`：自己填的項目會附加在預設清單後面，預設的不會被拿掉。
 
-**形狀檢查。** 型別不對（該是陣列卻寫成字串之類）時，除了 `archkit lint` 之外的指令都會拒絕執行並列出問題。不認得的欄位名是提醒，通常是打錯字。
+**形狀檢查。** 設定型別不對（例如該是陣列卻寫成字串）時，除了 `archkit lint` 之外的所有指令都會拒絕執行並列出錯誤；不認得的欄位名則視為提醒，多半是打錯字。
 
 ## 這個案子
 
@@ -136,12 +136,12 @@
 
 ## 工具
 
-archkit 不內建這些工具，只記這個專案用哪一個。
+archkit 不內建這些工具，只記這個專案用哪一個。臨時的簡單圖不看這裡，draw-it 直接在對話裡用 Mermaid 畫。
 
 | key | 預設 | 意思 |
 | --- | --- | --- |
-| `tools.diagram` | 空 | 正式的圖用什麼畫，例如 `next-ai-drawio` |
-| `tools.sketch` | 空 | 草圖用什麼畫，例如 `excalidraw` |
+| `tools.diagram` | 空 | 正式的圖（完整、要匯出或進文件）用什麼畫，例如 `next-ai-drawio` |
+| `tools.sketch` | 空 | 草圖（要留存當筆記）用什麼畫，例如 `excalidraw`。沒接畫圖工具就填 `mermaid`，把原始碼存成檔案 |
 | `tools.docs` | `{}` | 每家廠商的官方文件用哪個工具查，例如 `{"Azure": "Microsoft Learn MCP"}`。沒寫的廠商照 is-it-true 的來源清單 |
 | `diagrams.dir` | `diagrams` | 圖的工作檔放哪裡 |
 | `diagrams.snapshots` | `diagrams/baselines` | 給外部看過的版本留底放哪裡。建議加進 `readonly` |
@@ -179,17 +179,17 @@ archkit 不內建這些工具，只記這個專案用哪一個。
 | `id_col` | | TSV 的編號欄名，預設 `id` |
 | `heading` | | Markdown 登記表每一項的標題前綴，預設 `### `，標題寫成 `### KD-01 標題` |
 | `title` | | 當標題顯示的欄。Markdown 登記表不填就用標題文字 |
-| `status` | | 狀態欄。沒有這一欄的登記表不分「結了沒」 |
-| `closed` | | 哪些狀態值算結了。TSV 要完全相同；Markdown 的狀態是一句話，看開頭 |
-| `unasked` | | 哪些狀態值算「還沒問出去」。`archkit add` 沒給狀態時用第一個 |
+| `status` | | 狀態欄。沒有這一欄的登記表不分是否結案 |
+| `closed` | | 哪些狀態值算結案。TSV 採完全比對；Markdown 狀態是一句話，採開頭比對 |
+| `unasked` | | 哪些狀態值算「還沒問出去」。`archkit add` 沒指定狀態時用第一個 |
 | `to` | | 對象欄（要問誰） |
 | `owner` | | 負責人欄 |
-| `due` | | 期限欄，值要以 `YYYY-MM-DD` 開頭才會被拿來算逾期 |
-| `date` | | 日期欄。`status` 會列出最近五列；`archkit add` 沒給日期時填今天 |
-| `recheck` | | 查證日期欄。超過 `facts.max_age_days` 天、或沒填日期的列，`lint` 會提醒 |
-| `optional` | | `true` 的話，檔案不存在不算錯 |
-| `default_status` | | `archkit add` 沒給狀態時填這個值 |
-| `remind` | | `true` 的話，這份登記表當成專案的備忘：還沒結的列每次開 session 都會列出來；過了 `due` 那一欄的日期，`lint` 提醒去確認還算不算數；沒填日期不提醒 |
+| `due` | | 期限欄，值須以 `YYYY-MM-DD` 開頭才會納入逾期計算 |
+| `date` | | 日期欄。`status` 會列出最近五筆；`archkit add` 沒指定日期時自動填今天 |
+| `recheck` | | 查證日期欄。超過 `facts.max_age_days` 天或未填日期的項目，`lint` 會提醒 |
+| `optional` | | 設為 `true` 時，檔案不存在不算錯誤 |
+| `default_status` | | `archkit add` 未指定狀態時自動填入的預設值 |
+| `remind` | | 設為 `true` 時，該登記表作為專案備忘：尚未失效的項目每次開 session 都會列出；過了 `due` 日期時，`lint` 會提醒確認還算不算數（沒填日期不提醒） |
 
 事實登記表的欄：`id`、`claim`（主張）、`verdict`（判定）、`source`（官方 URL）、`maturity`（GA 或 Preview）、`checked`（查證日期）、`tested`（有沒有實測）、`used_in`（用在哪份文件）、`note`。
 
@@ -228,13 +228,13 @@ Markdown 登記表的欄位寫成清單：
 提醒（不影響回傳碼）：
 
 - 編號跳號
-- 還沒結的列沒填負責人或期限（登記表有設這兩欄才檢查）
-- 有逾期的列
-- 事實超過期限沒重查，或沒有查證日期
-- 備忘過了到期日還標成有效
-- 出現 `terminology` 列的寫法
-- `next` 的日期已經過了
-- 對外文件沒寫讀者；讀者沒寫 `who`
-- 外部不只一方時，對外文件沒寫收件方；文件的讀者不屬於任何一個收件方
-- `documents` 指到的範本不存在；對外文件的產出不在外寄範圍
-- `archkit.json` 有不認得的欄位
+- 還沒結案的項目缺負責人或期限（該登記表有設這兩欄才檢查）
+- 有逾期項目
+- 事實超過效期未重查，或缺少查證日期
+- 備忘已過到期日卻仍標為有效
+- 出現 `terminology` 列出的禁用寫法
+- `next` 的日期已經過去
+- 對外文件沒填讀者；讀者定義沒填 `who`
+- 外部不只一方時，對外文件沒填收件方；文件指定的讀者不屬於任何收件方
+- `documents` 指到的範本不存在；對外文件的產出落在外寄範圍之外
+- `archkit.json` 出現不認得的欄位

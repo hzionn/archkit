@@ -1,5 +1,5 @@
 {
-  "description": "archkit 守門：對外查詢不帶保密詞；唯讀範圍裡已存在的檔案不改；session 開始時給一行現況。專案沒有 archkit.json 就什麼都不做。",
+  "description": "archkit 守門：對外查詢帶到保密詞就擋下；唯讀範圍裡已存在的檔案不給修改；session 開始時顯示一行現況與有效備忘。沒有 archkit.json 的專案完全不動作。",
   "hooks": {
     "PreToolUse": [
       {
