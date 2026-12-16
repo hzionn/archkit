@@ -40,6 +40,7 @@ class Register:
         self.id_re = re.compile(r"(?<![A-Za-z0-9])(?:%s)(?![A-Za-z0-9])" % spec["id"])
         self.is_md = self.path.suffix.lower() == ".md"
         self.rows, self.problems = [], []
+        self.replaced = {}  # 這份表裡被別項取代的：舊編號 → 新編號，load_registers 填
         if not self.path.is_file():
             if not spec.get("optional"):  # optional 的登記表還沒建檔不算錯
                 self.problems.append(f"{spec['path']}：找不到檔案")
@@ -100,24 +101,50 @@ class Register:
     def tracks_status(self):
         return bool(self.spec.get("status"))
 
-    def is_closed(self, row):
-        status = self.val(row, "status")
-        closed = self.spec.get("closed", [])
+    def status_in(self, row, role):
+        status, values = self.val(row, "status"), self.spec.get(role, [])
         if self.is_md:  # md 的狀態是一句話，看開頭
-            return any(status.startswith(c) for c in closed)
-        return status in closed
+            return any(status.startswith(v) for v in values)
+        return status in values
+
+    def is_closed(self, row):
+        return self.status_in(row, "closed")
+
+    def is_assumed(self, row):
+        """還沒有答案，先照寫下來的假設走。算還沒結。"""
+        return self.status_in(row, "assumed")
+
+    def void_reason(self, row):
+        """這一項已經不算數的原因（被取代、取消、不問了）；還算數就回傳空字串。"""
+        if row["_id"] in self.replaced:
+            return f"被 {self.replaced[row['_id']]} 取代"
+        if self.status_in(row, "void"):
+            return f"狀態是「{self.val(row, 'status')}」"
+        return ""
 
     def open_rows(self):
         if not self.tracks_status():
             return []
-        return [r for r in self.rows if not self.is_closed(r)]
+        return [
+            r
+            for r in self.rows
+            if not self.is_closed(r) and r["_id"] not in self.replaced
+        ]
 
     def ids_in(self, text):
         return [m.group(0) for m in self.id_re.finditer(text or "")]
 
 
 def load_registers(cfg, root):
-    return {k: Register(k, spec, root) for k, spec in cfg["registers"].items()}
+    regs = {k: Register(k, spec, root) for k, spec in cfg["registers"].items()}
+    for new in regs.values():  # 取代關係只寫在新的那一項，舊的不回頭改
+        col = new.spec.get("replaces")
+        for row in new.rows if col else []:
+            for old in regs.values():
+                for oid in old.ids_in(row.get(col, "")):
+                    if oid != row["_id"]:
+                        old.replaced[oid] = row["_id"]
+    return regs
 
 
 def parse_date(s):

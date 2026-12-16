@@ -82,6 +82,10 @@ def cmd_status(cfg, root, args):
             ]
             if reg.spec.get("unasked"):
                 print(f"- 還沒問出去：{len(unasked)}")
+            assumed = [r["_id"] for r in open_rows if reg.is_assumed(r)]
+            if reg.spec.get("assumed"):
+                ids = f"（{'、'.join(assumed[:10])}）" if assumed else ""
+                print(f"- 照假設先走、還沒人確認：{len(assumed)}{ids}")
             if reg.spec.get("to"):
                 by_to = Counter(reg.val(r, "to") or "（沒寫對象）" for r in open_rows)
                 print(
@@ -103,15 +107,17 @@ def cmd_status(cfg, root, args):
                     )
         if reg.is_md and reg.tracks_status():
             for r in reg.rows:
-                mark = "✓" if reg.is_closed(r) else " "
+                void = reg.void_reason(r)
+                mark = "✗" if void else "✓" if reg.is_closed(r) else " "
                 print(
-                    f"  - [{mark}] {r['_id']} {reg.val(r, 'title')[:40]}｜{reg.val(r, 'status')[:50]}"
+                    f"  - [{mark}] {r['_id']} {reg.val(r, 'title')[:40]}｜{void or reg.val(r, 'status')[:50]}"
                 )
         if reg.spec.get("date") and reg.rows:
             print("- 最近 5 列：")
             for r in reg.rows[-5:]:
+                void = f"｜{reg.void_reason(r)}" if reg.void_reason(r) else ""
                 print(
-                    f"  - {r['_id']}（{reg.val(r, 'date')[:10]}）{reg.val(r, 'title')[:70]}"
+                    f"  - {r['_id']}（{reg.val(r, 'date')[:10]}）{reg.val(r, 'title')[:70]}{void}"
                 )
         print()
 
@@ -120,9 +126,15 @@ def cmd_status(cfg, root, args):
             continue
         print(f"## 被最多還沒結的 {a.key} 卡住的 {b.key}")
         titles = {r["_id"]: b.val(r, "title") for r in b.rows}
+        void = {r["_id"]: b.void_reason(r) for r in b.rows}
         for bid, aids in sorted(blocked.items(), key=lambda kv: -len(kv[1]))[:8]:
+            gone = (
+                f"｜已經不算數（{void[bid]}），這幾題改掛或結掉"
+                if void.get(bid)
+                else ""
+            )
             print(
-                f"- {bid} {titles.get(bid, '')[:36]}：{len(aids)} 題（{' '.join(aids)}）"
+                f"- {bid} {titles.get(bid, '')[:36]}：{len(aids)} 題（{' '.join(aids)}）{gone}"
             )
         print()
     return 0
@@ -175,6 +187,9 @@ def cmd_brief():
         ]
         if unasked:
             extra.append(f"{len(unasked)} 沒問出去")
+        assumed = sum(1 for r in open_rows if reg.is_assumed(r))
+        if assumed:
+            extra.append(f"{assumed} 照假設先走")
         late = overdue_rows(reg, today)
         if late:
             extra.append(f"{len(late)} 逾期")

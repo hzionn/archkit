@@ -21,7 +21,11 @@ def main():
             return 0
     from archkit_lib.cli import main as run
 
-    return run()
+    try:
+        return run()
+    except BrokenPipeError:  # 接在 | head 後面，對方先關了
+        sys.stderr.close()
+        return 0
 
 
 if __name__ == "__main__":

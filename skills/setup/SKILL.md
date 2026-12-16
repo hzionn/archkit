@@ -57,6 +57,8 @@ archkit 裝在專案資料夾外面。專案裡只會多三樣：`archkit.json`�
 
 - 現況只寫在 `<state_file>`；階段與下一個時間點在 `archkit.json` 的 `stage` 與 `next`。
 - 會議決議、新問題、會後事項先進登記表（`archkit add`、`archkit set`），再改文件和圖。改完跑 `archkit lint`。
+- 等不到答案就把假設寫下來先走：`archkit set Q012 status=assumed answer="…"`。推翻之前的決定是加一筆新的（`replaces=D005`），舊的不改。
+- 文件與圖裡寫依據的編號。上游變了要改哪裡：`archkit docs <文件代號>`、`archkit refs <編號>`。
 - 只有 `<outbound.paths>` 裡的東西可以外寄，寄之前跑 `archkit outbound --to <收件方的代號>`。
 - 公司範本在 `<templates_dir>/`，範本本身不改。
 - 一段時間內有效的事（這週先不要…、到月底前先…）記成備忘：`archkit add N note="…" until=YYYY-MM-DD`，不寫進 `archkit.json`。過了到期日的備忘，照做之前先確認還算不算數。

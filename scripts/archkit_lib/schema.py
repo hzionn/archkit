@@ -19,7 +19,12 @@ DEFAULT_CONFIG = {
     "vendors": [],
     "history": "folders",
     "readers": {},
-    "writing": {"people": "roles", "rules": []},
+    "writing": {
+        "people": "roles",
+        "rules": [],
+        "assumption_headings": ["前提", "假設"],
+        "pending_headings": ["待定", "待確認", "未定"],
+    },
     "facts": {"dir": "research", "max_age_days": 30},
     "tools": {"diagram": "", "sketch": "", "docs": {}},
     "diagrams": {"dir": "diagrams", "snapshots": "diagrams/baselines", "style": ""},
@@ -32,6 +37,7 @@ DEFAULT_CONFIG = {
             "id": "D\\d{3}",
             "title": "decision",
             "date": "date",
+            "replaces": "replaces",
         },
         "Q": {
             "path": "tracking/questions.tsv",
@@ -41,8 +47,11 @@ DEFAULT_CONFIG = {
             "owner": "owner",
             "due": "need_by",
             "status": "status",
+            "answer": "answer",
             "unasked": ["new"],
+            "assumed": ["assumed"],
             "closed": ["answered", "dropped"],
+            "void": ["dropped"],
         },
         "AI": {
             "path": "tracking/actions.tsv",
@@ -53,6 +62,7 @@ DEFAULT_CONFIG = {
             "status": "status",
             "default_status": "open",
             "closed": ["done", "dropped"],
+            "void": ["dropped"],
         },
         "KD": {
             "path": "tracking/key-decisions.md",
@@ -60,6 +70,8 @@ DEFAULT_CONFIG = {
             "heading": "### ",
             "status": "狀態",
             "closed": ["已定案", "取消"],
+            "void": ["取消"],
+            "replaces": "取代",
         },
         "F": {
             "path": "tracking/facts.tsv",
@@ -67,6 +79,9 @@ DEFAULT_CONFIG = {
             "title": "claim",
             "date": "checked",
             "recheck": "checked",
+            "status": "verdict",
+            "closed": ["成立", "有條件成立", "不成立", "文件互相矛盾", "查不到"],
+            "void": ["不成立", "文件互相矛盾", "查不到"],
             "optional": True,
         },
         "N": {
@@ -115,7 +130,7 @@ DEFAULT_CONFIG = {
 
 # 以登記表的代號為 key。只有設定跟預設一模一樣的登記表，init 才會用這裡的表頭建檔。
 TEMPLATES = {
-    "D": "id\tdate\tphase\tdecision\twhy\tevidence\taffects\n",
+    "D": "id\tdate\tphase\tdecision\twhy\tevidence\taffects\treplaces\n",
     "Q": "id\tto\ttopic\tquestion\twhy\tblocks\towner\tneed_by\task_at\tasked\tanswer\tstatus\n",
     "AI": "id\taction\towner\tdue\tsource\tstatus\tnote\n",
     "F": "id\tclaim\tverdict\tsource\tmaturity\tchecked\ttested\tused_in\tnote\n",
@@ -126,7 +141,8 @@ TEMPLATES = {
         "<!-- 範例，照這個格式往下加：\n"
         "### KD-NN 一句話講選了什麼\n\n"
         "- **決策**：\n- **替代方案**：\n- **限制**：\n- **客戶要配合**：\n- **我方承諾**：\n"
-        "- **狀態**：提案\n- **關聯**：（卡住它的 Q 編號）\n- **依據**：\n-->\n"
+        "- **狀態**：提案\n- **關聯**：（卡住它的 Q 編號）\n- **依據**：\n"
+        "- **取代**：（這一項推翻了哪一項 KD；沒有就不寫這一行）\n-->\n"
     ),
 }
 
@@ -196,7 +212,12 @@ SCHEMA = {
             "voice": "str",
         }
     },
-    "writing": {"people": "str", "rules": ["str"]},
+    "writing": {
+        "people": "str",
+        "rules": ["str"],
+        "assumption_headings": ["str"],
+        "pending_headings": ["str"],
+    },
     "facts": {"dir": "str", "max_age_days": "int"},
     "tools": {"diagram": "str", "sketch": "str", "docs": {"*": "str"}},
     "diagrams": {"dir": "str", "snapshots": "str", "style": "str"},
@@ -251,14 +272,14 @@ EFFECTS = {
     "vendors": "只是名單：status 會顯示，查證時用來決定找哪一家的官方來源。沒有指令會因為它擋下任何事。",
     "history": "folders 時 skill 用版本資料夾留底、不提議 git；git 時用標籤。不會搬動既有的檔案。",
     "readers": "write-doc 與 cold-reader 照這裡的描述寫與讀。文件的 readers 要對得到這裡的代號，刪掉或改代號會讓 lint 報錯。",
-    "writing": "write-doc 之後寫的內容照這裡的規則。既有的文件不會跟著改。",
+    "writing": "write-doc 之後寫的內容照這裡的規則。既有的文件不會跟著改。assumption_headings、pending_headings 是文件裡「前提假設」「待定事項」那兩節的標題會出現的字：archkit docs <代號> 用它判斷還沒定的事有沒有寫進正文，改了會改變哪些引用被列為放錯地方。",
     "facts": "max_age_days 調小，事實登記表裡會有更多列被 lint 列為該重查。",
     "tools": "只記用哪個工具，skill 照著選。工具本身要另外接上；寫了沒接的工具不會有作用。mermaid 例外，不用接。",
     "diagrams": "draw-it 把圖與留底放到這些路徑。改路徑不會搬既有的檔案；留底的路徑建議同時加進 readonly。",
     "state_file": "status 與 where-are-we 讀這個檔案當現況。舊檔案的內容不會被搬過去。",
     "meetings_dir": "before-meeting、after-meeting 在這裡建會議資料夾。既有的會議資料夾不會被搬。",
     "templates_dir": "write-doc 到這裡找公司範本。",
-    "registers": "沒列進來的登記表，指令就看不到。remind 是 true 的登記表（預設的備忘 N）每次開 session 都會把還有效的列印出來。改 path 或欄名是讓設定配合既有的檔案；改 id 的樣式會改變 lint 把哪些字當成編號。",
+    "registers": "沒列進來的登記表，指令就看不到。remind 是 true 的登記表（預設的備忘 N）每次開 session 都會把還有效的列印出來。改 path 或欄名是讓設定配合既有的檔案；改 id 的樣式會改變 lint 把哪些字當成編號。assumed、void、replaces 決定哪些項目算「照假設先走」與「已經不算數」：archkit docs <id>、archkit refs 與 lint 照這個判斷哪份文件要跟著改。",
     "links": "lint 檢查這兩份登記表互相對不對得上；status 用它算哪個決策被最多問題卡住。",
     "scan": "lint 只在這些檔案裡找不存在的編號與不該出現的用語。",
     "ignore": "預設不掃 archived、templates、.git；自己寫的話，這三個要再列一次。",

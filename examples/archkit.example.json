@@ -68,7 +68,9 @@
     "people": "roles",
     "rules": [
       "章節編號沿用客戶參考文件的編號，方便逐章對照"
-    ]
+    ],
+    "assumption_headings": ["前提", "假設"],
+    "pending_headings": ["待定", "待確認"]
   },
   "facts": {
     "max_age_days": 30

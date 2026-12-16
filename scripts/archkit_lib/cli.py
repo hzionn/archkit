@@ -7,7 +7,8 @@ archkit open Q [--to 對象]    列出還沒結的列
 archkit next-id Q            下一個可用編號
 archkit add Q 欄=值 ...       加一列，編號自動給
 archkit set Q012 欄=值 ...    改某一列的欄位
-archkit docs                 這個專案要寫的文件：範本、原始檔、產出各在不在
+archkit docs [代號]          這個專案要寫的文件；給代號就列那一份下一輪要做什麼
+archkit refs D005 ...        這幾個編號還被哪些文件、圖、登記表引用
 archkit outbound [--to 代號] [路徑 ...]  外寄前檢查：有沒有內部用語、有沒有不能給收件方看的字眼
 archkit extract <檔案>       把 docx、xlsx、pptx、ODF 或 .drawio 抽成可讀純文字
 archkit playbooks [名稱]      列出 playbook；給名稱就印出內容
@@ -23,6 +24,7 @@ from pathlib import Path
 
 from .config import find_root, load_config, plugin_version
 from .documents import cmd_docs
+from .downstream import cmd_refs
 from .extract import cmd_extract
 from .init import cmd_init
 from .lint import cmd_lint
@@ -68,7 +70,10 @@ def main():
     p = sub.add_parser("set", help="改某一列的欄位")
     p.add_argument("id")
     p.add_argument("pairs", nargs="*", metavar="欄=值")
-    sub.add_parser("docs", help="這個專案要寫的文件與範本")
+    p = sub.add_parser("docs", help="這個專案要寫的文件與範本")
+    p.add_argument("id", nargs="?", help="只看這一份：它引用的編號現在各是什麼狀況")
+    p = sub.add_parser("refs", help="這幾個編號還被哪些文件、圖、登記表引用")
+    p.add_argument("ids", nargs="+", metavar="編號")
     p = sub.add_parser("outbound", help="外寄前檢查內部用語")
     p.add_argument(
         "paths", nargs="*", help="只檢查這些檔案或資料夾（預設是 outbound.paths）"
@@ -143,6 +148,7 @@ def main():
         "add": cmd_add,
         "set": cmd_set,
         "docs": cmd_docs,
+        "refs": cmd_refs,
         "outbound": cmd_outbound,
         "playbooks": cmd_playbooks,
         "config": cmd_config,

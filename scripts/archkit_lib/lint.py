@@ -6,6 +6,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 from .config import matches, party_map, party_name
+from .downstream import lint_downstream
 from .playbooks import find_playbook
 from .registers import load_registers, md_body_lines, overdue_rows, parse_date
 from .schema import CONFIG_NAME, HISTORY, PEOPLE, SHARING
@@ -247,6 +248,8 @@ def cmd_lint(cfg, root, args):
     errs, warns = lint_config(cfg, root, args.today)
     e2, w2 = lint_registers(cfg, root, args.today, regs)
     errs, warns = errs + e2, warns + w2
+    if not cfg["_shape"][0]:
+        warns += lint_downstream(cfg, root, regs)
     for w in warns:
         print("提醒  " + w)
     for e in errs:
