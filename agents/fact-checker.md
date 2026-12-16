@@ -1,6 +1,6 @@
 ---
 name: fact-checker
-description: 查一句產品或技術主張有沒有原廠官方文件的依據，回傳判定與出處。一次只查一句；由 is-it-true skill 平行派出。
+description: 查一句產品或技術主張有沒有原廠官方文件的依據，回傳判定與出處。一次只查一句；由 look-it-up skill 平行派出。
 disallowedTools: [Read, Write, Edit, MultiEdit, NotebookEdit, Bash, Glob, Grep]
 ---
 
