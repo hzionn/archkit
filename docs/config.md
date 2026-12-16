@@ -146,7 +146,7 @@ archkit 不內建這些工具，只記這個專案用哪一個。臨時的簡單
 | --- | --- | --- |
 | `tools.diagram` | 空 | 正式的圖（完整、要匯出或進文件）用什麼畫，例如 `next-ai-drawio` |
 | `tools.sketch` | 空 | 草圖（要留存當筆記）用什麼畫，例如 `excalidraw`。沒接畫圖工具就填 `mermaid`，把原始碼存成檔案 |
-| `tools.docs` | `{}` | 每家廠商的官方文件用哪個工具查，例如 `{"Azure": "Microsoft Learn MCP"}`。沒寫的廠商照 is-it-true 的來源清單 |
+| `tools.docs` | `{}` | 每家廠商的官方文件用哪個工具查，例如 `{"Azure": "Microsoft Learn MCP"}`。沒寫的廠商照 look-it-up 的來源清單 |
 | `diagrams.dir` | `diagrams` | 圖的工作檔放哪裡 |
 | `diagrams.snapshots` | `diagrams/baselines` | 給外部看過的版本留底放哪裡。建議加進 `readonly` |
 | `diagrams.style` | 空 | 這個專案對圖的樣式要求，一句話 |

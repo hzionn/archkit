@@ -4,7 +4,7 @@
 
 核心不分雲端廠商、不分產業，也不假設案子只有甲乙雙方。特定類型案子的經驗收在 playbook，需要時才掛上去。
 
-目前是 0.5.0。
+目前是 0.6.0。
 
 ## 裡面有什麼
 
@@ -18,9 +18,9 @@
 | 畫圖 | `/archkit:draw-it` | 畫架構圖、網路圖、資料流與草圖：先列元件與連線，畫完驗成品、對文字、留底 |
 | 寄出去之前 | `/archkit:before-sending` | 外寄最後一關：檢查內部用語、收件方保密界線、未定案承諾、事實出處、可讀性與產出檔本身 |
 | 記下來 | `/archkit:remember` | 收到之後還要算數的事先分流：暫時的記成帶到期日備忘、整個案子成立且有指令讀取的才改 `archkit.json`、決定與問題進登記表 |
-| 這是真的嗎 | `/archkit:is-it-true` | 逐句查證產品或技術主張，對回原廠官方文件：URL、查證日期、GA 或 Preview 狀態 |
+| 去查一下 | `/archkit:look-it-up` | 查原廠官方文件。只想知道官網怎麼說：整理重點、限制與官網沒提到的部分；要寫進文件或對外講的：逐句查證，給判定、URL、查證日期、GA 或 Preview 狀態 |
 | playbook | `/archkit:playbook` | 把特定案型該問的事對照進登記表，或把實戰經驗整理成新的 playbook |
-| `fact-checker` | 由 is-it-true 派出 | 一次只查一句主張，不知情背景與期待答案，避免確認偏誤 |
+| `fact-checker` | 由 look-it-up 派出 | 一次只查一句主張，不知情背景與期待答案，避免確認偏誤 |
 | `doc-reviewer` | 由 before-sending 派出 | 未參與撰寫的獨立複核者，只看文件與登記表，專抓前後矛盾與無依據的承諾 |
 | `cold-reader` | 由 write-doc、before-sending 派出 | 扮演目標讀者第一次讀文件，回報讀到的重點與看不懂的地方 |
 | `archkit` 指令 | 見下 | 登記表讀寫、一致性檢查、文件清單、外寄掃描與設定管理，純 Python 標準函式庫 |
@@ -201,7 +201,7 @@ archkit 不內建外部工具；`/archkit:setup` 會偵測當前 session 已接�
 | 要留存當筆記的草圖 | Excalidraw | |
 | 完整的架構圖，要匯出或附進文件 | next-ai-drawio MCP（draw.io） | |
 
-各家官方文件來源與標準文件的入口見 [skills/is-it-true/sources.md](skills/is-it-true/sources.md)。
+各家官方文件來源與標準文件的入口見 [skills/look-it-up/sources.md](skills/look-it-up/sources.md)。
 
 ## 幾個原則
 
