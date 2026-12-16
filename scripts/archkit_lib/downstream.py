@@ -73,7 +73,7 @@ def lint_downstream(cfg, root, regs):
         reg, row = find(regs, rid)
         why = reg.void_reason(row)
         if why:
-            where = [f"{'、'.join(labels)}｜{w}" for w, labels in cites[rid]]
+            where = [f"{'、'.join(labels)}｜{w}" for w, labels, _ in cites[rid]]
             more = f" 等 {len(where)} 處" if len(where) > 3 else ""
             warns.append(
                 f"{rid} 已經不算數（{why}），還被引用：{'、'.join(where[:3])}{more}"

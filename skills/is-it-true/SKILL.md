@@ -26,7 +26,7 @@ description: 查一句產品或技術上的說法是不是真的，對到原廠�
 | 查不到 | 找不到依據，標「未查證」 |
 
 5. 每一句附上：URL、今天的日期、GA 或 Preview、頁面上看得到的更新日期（有的話）、最關鍵的那一句原文（一句，照抄）。
-6. 專案有事實登記表（`archkit config registers.F`）就把結果記進去，一句一列：`archkit add F claim="……" verdict=成立 source=<URL> maturity=GA tested=未實測`，查證日期會自動填今天。重查舊的事實用 `archkit set F012 checked=<今天> verdict=……`。文件引用事實時寫編號，`archkit lint` 會指出超過期限沒重查的。
+6. 專案有事實登記表（`archkit config registers.F`）就把結果記進去，一句一列：`archkit add F claim="……" verdict=成立 source=<URL> maturity=GA tested=未實測`，查證日期會自動填今天。重查舊的事實用 `archkit set F012 checked=<今天> verdict=……`。判定照上表的字寫；不成立與查不到的也要記，還引用它的文件會被 `archkit docs <代號>` 與 `archkit lint` 列出來。文件引用事實時寫編號，`archkit lint` 會指出超過期限沒重查的。
 
 做完的樣子：每一句主張都有判定與 URL，或明確標了「未查證」；有事實登記表的專案，每一句都有編號。
 

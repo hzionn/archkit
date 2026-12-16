@@ -101,6 +101,15 @@ class ReplacedTest(unittest.TestCase):
         r = p.run("set", "D002", "replaces=D002")
         self.assertIn("不能取代自己", r.stderr)
 
+    def test_a_replaced_item_is_not_edited_again(self):
+        p = project()
+        p.run("add", "D", "decision=改走雙專線", "replaces=D001")
+        before = p.read("tracking/decisions.tsv")
+        r = p.run("set", "D001", "decision=偷改舊的")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("D001 已經被 D002 取代，舊的那一筆不回頭改", r.stderr)
+        self.assertEqual(p.read("tracking/decisions.tsv"), before)
+
     def test_replacing_a_markdown_item(self):
         kd = (
             "# 關鍵決策\n\n### KD-01 區域\n\n- **狀態**：提案\n- **關聯**：Q001、Q002\n"

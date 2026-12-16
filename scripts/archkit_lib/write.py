@@ -220,6 +220,11 @@ def cmd_set(cfg, root, args):
         if not key:
             raise ValueError(f"{args.id} 不像任何一份登記表的編號")
         reg = regs[key]
+        if args.id in reg.replaced:
+            raise ValueError(
+                f"{args.id} 已經被 {reg.replaced[args.id]} 取代，舊的那一筆不回頭改。"
+                f"要改現行的做法就改 {reg.replaced[args.id]}，或再加一筆去取代它"
+            )
         if reg.is_md:
             if not reg.path.is_file():
                 raise ValueError(f"{reg.spec['path']} 還沒建立，先跑 archkit init")

@@ -105,7 +105,7 @@ claude plugin validate .
 
 `tests/test_repo.py` 會檢查：每個 skill 的 `name` 與資料夾同名、連結指到的檔案存在、playbook 的格式、README 列的 skill 與 playbook 跟實際的一致、檔案長度、模組的相依方向、只用標準函式庫、denylist。
 
-測試依範圍分檔（`test_lint`、`test_commands`、`test_write`、`test_trace`、`test_documents`、`test_config`、`test_outbound`、`test_extract`、`test_extract_sheets`、`test_guard`），共用的小專案在 `tests/support.py`，extract 的測試檔怎麼組在 `tests/extract_support.py`。
+測試依範圍分檔（`test_lint`、`test_commands`、`test_write`、`test_trace`、`test_worklist`、`test_documents`、`test_config`、`test_outbound`、`test_extract`、`test_extract_sheets`、`test_guard`），共用的小專案在 `tests/support.py`，extract 的測試檔怎麼組在 `tests/extract_support.py`。
 
 ## 版本
 

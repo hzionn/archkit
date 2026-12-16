@@ -63,6 +63,8 @@
 | `readers` | `{}` | 這個案子的文件會給哪幾種人看，見下 |
 | `writing.people` | `roles` | 文件裡提到人：`roles`（用角色）或 `names`（用名字） |
 | `writing.rules` | `[]` | 專案自己的寫作規則，一條一句。write-doc 會照著寫 |
+| `writing.assumption_headings` | `["前提", "假設"]` | 文件裡「前提假設」那一節，標題會出現的字。公司範本的標題不一樣就改這裡 |
+| `writing.pending_headings` | `["待定", "待確認", "未定"]` | 文件裡「待定事項」那一節，標題會出現的字 |
 | `terminology` | `{}` | 不要出現的寫法與該用的寫法，例如 `{"甲方": "範例銀行"}`。`lint` 會把出現的地方列成提醒；唯讀範圍裡的檔案不檢查 |
 
 `readers` 的 key 是讀者的代號，文件的 `readers` 欄用它。每一位：
@@ -169,7 +171,7 @@ archkit 不內建這些工具，只記這個專案用哪一個。臨時的簡單
 | `Q` | `tracking/questions.tsv` | 還不知道、要去問的事。有特別意義的狀態值：`new`（還沒問出去）、`assumed`（照假設先走）、`answered`、`dropped`（不問了）；中間的狀態自己取 |
 | `AI` | `tracking/actions.tsv` | 會後要做的事 |
 | `KD` | `tracking/key-decisions.md` | 要對方點頭的關鍵決策 |
-| `F` | `tracking/facts.tsv` | 查證過的產品事實。選用：沒有這個檔案不算錯 |
+| `F` | `tracking/facts.tsv` | 查證過的產品事實。選用：沒有這個檔案不算錯。`verdict` 欄是它的狀態：還沒填算還沒查完；`不成立`、`文件互相矛盾`、`查不到` 算不能用的事實。既有的表用別的字，就把 `registers.F` 的 `closed`、`void` 改成那些字 |
 | `N` | `tracking/notes.tsv` | 備忘：一段時間內有效的事，欄位是 `note`、`why`、`since`、`until`、`status`（有效、失效）。選用 |
 
 既有的專案把 `path` 與欄名指到原本的檔案就好，不用改檔案。
@@ -227,13 +229,16 @@ Markdown 登記表的欄位寫成清單：
 | `Q` | `assumed` | `dropped` | |
 | `AI` | | `dropped` | |
 | `KD` | | `取消` | 「取代」欄位 |
+| `F` | | `不成立`、`文件互相矛盾`、`查不到` | |
 
 自己定義 `registers` 的專案，這幾個 key 沒寫就是沒有這個功能，其餘照常。要用就在那份登記表的定義裡加上，欄名指到既有的欄即可。
 
 下游是「還會再改、又寫了編號的檔案」：`documents` 每一份的 `source`（不存在才看 `output`）、`diagrams.dir`（`diagrams.snapshots` 除外）、`state_file`。符合 `readonly` 或 `ignore` 的檔案、登記表自己，都不算。Office 檔與 `.drawio` 會先抽成文字再找編號。
 
 - `archkit refs <編號> ...`：這幾項現在的狀況，以及還被哪些下游與還沒結的登記表列引用。
-- `archkit docs <代號>`：這份文件引用的每個編號，分成要改（不算數了）、可以補了（問題有答案）、照假設寫的、還在等、要重查（事實過了 `facts.max_age_days`）；再列出它引用到哪一筆決策為止、之後還有哪幾筆沒被引用。
+- `archkit docs <代號>`：這份文件引用的每個編號，分成要改（不算數了）、放錯地方、可以補了（問題有答案）、照假設寫的、還在等、要重查（事實過了 `facts.max_age_days`）；再列出它引用到哪一筆決策為止、之後還有哪幾筆沒被引用。
+- 「放錯地方」看引用落在哪一節：還沒定的項目出現在「待定事項」「前提假設」以外的地方，或照假設先走的問題沒有出現在「前提假設」。這兩節靠標題認（`writing.assumption_headings`、`writing.pending_headings`，子標題算在上一層裡）；Markdown 看 `#`，Word 看標題樣式。整份沒有標題的檔案不判斷，指令會講是哪幾個檔。
+- 已經被取代的項目，`archkit set` 不給改。
 - `archkit add`、`archkit set` 寫完之後，這次的變動讓哪一項不算數、或讓哪個假設有了答案，會接著印「下游」。
 
 ## lint 檢查什麼

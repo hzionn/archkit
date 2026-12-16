@@ -47,6 +47,14 @@ def show_worklist(cfg, root, regs, doc, today):
             print(
                 f"  - {r['_id']}（{reg.val(r, 'date')[:10]}）{clip(reg.val(r, 'title'))}"
             )
+    if groups.get("unplaced"):
+        files = sorted(
+            {w.rpartition(":")[0] or w for *_, ws in groups["unplaced"] for w in ws}
+        )
+        print(
+            f"\n分不出寫在哪一節（檔案裡沒有標題）：{'、'.join(files)}。"
+            "上面「還在等」「照假設寫的」有沒有放對地方，這幾個檔自己讀過。"
+        )
     if n_cites and not groups:
         print("\n引用的編號都還算數，沒有要跟的。")
 
