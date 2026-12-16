@@ -1,9 +1,12 @@
-"""archkit docs：這個專案要寫的文件，範本、原始檔、產出各在不在。"""
+"""archkit docs：這個專案要寫的文件，範本、原始檔、產出各在不在；給代號就列那一份下一輪要做什麼。"""
 
+import sys
 from pathlib import Path
 
 from .config import party_map, party_name
+from .registers import load_registers
 from .schema import SHARING
+from .trace import GROUPS, clip, doc_base, worklist
 
 
 def count_files(path):
@@ -14,8 +17,51 @@ def count_files(path):
     )
 
 
+def show_worklist(cfg, root, regs, doc, today):
+    """這份文件引用的編號，現在各是什麼狀況。文件是一輪一輪寫的，這張單子就是下一輪的起點。"""
+    base = doc_base(root, doc)
+    state = " ".join(x for x in (doc.get("version"), doc.get("status")) if x)
+    print("｜".join(x for x in (doc.get("id"), doc.get("name"), state) if x))
+    if not base:
+        print("還沒有可以看的檔案：原始檔與產出都還不存在。")
+        return
+    n_files, n_cites, groups, basis = worklist(cfg, root, regs, doc, today)
+    print(f"看了 {base}（{n_files} 個檔），引用了 {n_cites} 個編號。")
+    if not n_cites:
+        print(
+            "這份文件沒有引用任何編號，對不回登記表。每一段依據哪個決策、在等哪一題，"
+            "把編號寫進原始檔（不想出現在產出裡就寫成註解）。"
+        )
+    for kind, title in GROUPS:
+        if groups.get(kind):
+            print(f"\n{title}")
+        for rid, name, why, where in groups.get(kind, []):
+            more = f" 等 {len(where)} 處" if len(where) > 3 else ""
+            print(f"  - {rid} {name}｜{why}：{'、'.join(where[:3])}{more}")
+    for reg, last, later in basis:
+        if not later:
+            continue
+        upto = f"引用到 {last} 為止" if last else f"沒有引用任何一筆還算數的 {reg.key}"
+        print(f"\n{upto}。之後還有 {len(later)} 筆沒被引用，跟這份有沒有關自己判斷：")
+        for r in later[-8:]:
+            print(
+                f"  - {r['_id']}（{reg.val(r, 'date')[:10]}）{clip(reg.val(r, 'title'))}"
+            )
+    if n_cites and not groups:
+        print("\n引用的編號都還算數，沒有要跟的。")
+
+
 def cmd_docs(cfg, root, args):
     docs = cfg.get("documents", [])
+    regs = load_registers(cfg, root)
+    if getattr(args, "id", None):
+        doc = next((d for d in docs if d.get("id") == args.id), None)
+        if not doc:
+            have = "、".join(d.get("id", "?") for d in docs) or "（還沒登記）"
+            print(f"documents 裡沒有「{args.id}」，有的是：{have}", file=sys.stderr)
+            return 2
+        show_worklist(cfg, root, regs, doc, args.today)
+        return 0
     tdir = cfg.get("templates_dir", "templates")
     if not docs:
         print("archkit.json 的 documents 是空的：還沒登記這個專案要寫哪些文件。")
@@ -51,10 +97,20 @@ def cmd_docs(cfg, root, args):
             bits.append(f"產出 {out}（{n} 個檔）")
         if doc.get("build"):
             bits.append(f"建置 {doc['build']}")
+        groups = worklist(cfg, root, regs, doc, args.today)[2] if src or out else {}
+        follow = [
+            f"{title.split('：')[0]} {len(groups[kind])}"
+            for kind, title in GROUPS
+            if groups.get(kind)
+        ]
+        if follow:
+            bits.append("要跟的：" + "、".join(follow))
         mark = "→" if cfg.get("stage") and doc.get("stage") == cfg.get("stage") else " "
         print(f"{mark} " + "｜".join(bits))
     if docs and cfg.get("stage"):
         print(f"\n→ 是目前階段（{cfg['stage']}）的文件")
+    if docs:
+        print("某一份下一輪要做什麼：archkit docs <代號>")
 
     troot = root / tdir
     files = (

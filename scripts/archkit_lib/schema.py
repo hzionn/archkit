@@ -32,6 +32,7 @@ DEFAULT_CONFIG = {
             "id": "D\\d{3}",
             "title": "decision",
             "date": "date",
+            "replaces": "replaces",
         },
         "Q": {
             "path": "tracking/questions.tsv",
@@ -41,8 +42,11 @@ DEFAULT_CONFIG = {
             "owner": "owner",
             "due": "need_by",
             "status": "status",
+            "answer": "answer",
             "unasked": ["new"],
+            "assumed": ["assumed"],
             "closed": ["answered", "dropped"],
+            "void": ["dropped"],
         },
         "AI": {
             "path": "tracking/actions.tsv",
@@ -53,6 +57,7 @@ DEFAULT_CONFIG = {
             "status": "status",
             "default_status": "open",
             "closed": ["done", "dropped"],
+            "void": ["dropped"],
         },
         "KD": {
             "path": "tracking/key-decisions.md",
@@ -60,6 +65,8 @@ DEFAULT_CONFIG = {
             "heading": "### ",
             "status": "狀態",
             "closed": ["已定案", "取消"],
+            "void": ["取消"],
+            "replaces": "取代",
         },
         "F": {
             "path": "tracking/facts.tsv",
@@ -115,7 +122,7 @@ DEFAULT_CONFIG = {
 
 # 以登記表的代號為 key。只有設定跟預設一模一樣的登記表，init 才會用這裡的表頭建檔。
 TEMPLATES = {
-    "D": "id\tdate\tphase\tdecision\twhy\tevidence\taffects\n",
+    "D": "id\tdate\tphase\tdecision\twhy\tevidence\taffects\treplaces\n",
     "Q": "id\tto\ttopic\tquestion\twhy\tblocks\towner\tneed_by\task_at\tasked\tanswer\tstatus\n",
     "AI": "id\taction\towner\tdue\tsource\tstatus\tnote\n",
     "F": "id\tclaim\tverdict\tsource\tmaturity\tchecked\ttested\tused_in\tnote\n",
@@ -126,7 +133,8 @@ TEMPLATES = {
         "<!-- 範例，照這個格式往下加：\n"
         "### KD-NN 一句話講選了什麼\n\n"
         "- **決策**：\n- **替代方案**：\n- **限制**：\n- **客戶要配合**：\n- **我方承諾**：\n"
-        "- **狀態**：提案\n- **關聯**：（卡住它的 Q 編號）\n- **依據**：\n-->\n"
+        "- **狀態**：提案\n- **關聯**：（卡住它的 Q 編號）\n- **依據**：\n"
+        "- **取代**：（這一項推翻了哪一項 KD；沒有就不寫這一行）\n-->\n"
     ),
 }
 
@@ -258,7 +266,7 @@ EFFECTS = {
     "state_file": "status 與 where-are-we 讀這個檔案當現況。舊檔案的內容不會被搬過去。",
     "meetings_dir": "before-meeting、after-meeting 在這裡建會議資料夾。既有的會議資料夾不會被搬。",
     "templates_dir": "write-doc 到這裡找公司範本。",
-    "registers": "沒列進來的登記表，指令就看不到。remind 是 true 的登記表（預設的備忘 N）每次開 session 都會把還有效的列印出來。改 path 或欄名是讓設定配合既有的檔案；改 id 的樣式會改變 lint 把哪些字當成編號。",
+    "registers": "沒列進來的登記表，指令就看不到。remind 是 true 的登記表（預設的備忘 N）每次開 session 都會把還有效的列印出來。改 path 或欄名是讓設定配合既有的檔案；改 id 的樣式會改變 lint 把哪些字當成編號。assumed、void、replaces 決定哪些項目算「照假設先走」與「已經不算數」：archkit docs <id>、archkit refs 與 lint 照這個判斷哪份文件要跟著改。",
     "links": "lint 檢查這兩份登記表互相對不對得上；status 用它算哪個決策被最多問題卡住。",
     "scan": "lint 只在這些檔案裡找不存在的編號與不該出現的用語。",
     "ignore": "預設不掃 archived、templates、.git；自己寫的話，這三個要再列一次。",

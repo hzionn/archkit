@@ -19,6 +19,9 @@
 
 動手改之前先想清楚，這幾條是整個 plugin 的根本前提：
 
+- **做的是流程，不是工具。** plugin 的價值在一件事怎麼從上一站走到下一站：問題 → 關鍵決策 → 決策 → 文件與圖 → 寄出，以及上游變了之後下游怎麼跟上。只做單一動作的工具（轉檔、估算、畫圖）由使用者自己接。
+- **流程要走得回頭。** 答案會晚到、會跟原本想的不一樣，決策會被推翻。等不到答案就把假設寫下來先走（Q 的 `assumed`）；推翻決策是加一筆新的去取代舊的，舊的不回頭改（`replaces`）；哪些文件與圖要跟著改由指令算（`archkit refs`、`archkit docs <代號>`），不靠重讀一遍。
+- **沒有一次做完這回事。** 每個 skill 做的是一輪：從上一輪留下的地方接著做，把現在定得下來的定下來，定不下來的留在登記表或文件裡（有編號、寫明在等誰），下一輪找得到。進度不留在對話裡。
 - **plugin 與專案分開。** plugin 只放方法與工具，專案資料全部留在專案資料夾。專案裡只會多出 `archkit.json`、登記表，以及 agent 指引檔裡的一小段。
 - **不附文件範本。** 範本屬於各公司，由使用者放進專案的 `templates/`。plugin 只提供「各類文件要回答哪些問題」的通用清單（`skills/write-doc/documents.md`）。
 - **核心不分雲、不分產業、不分案型。** skill、指令與 agent 裡不寫死特定廠商做法；特定領域的經驗放進 `playbooks/` 或專案設定。各廠商官方來源清單集中放在 `skills/is-it-true/sources.md`。
@@ -34,6 +37,7 @@
 
 ## 什麼時候加東西
 
+- 一句話交代得清楚、agent 照做就做得好的事，不收成 skill。skill 只收順序、交接、判斷標準弄錯就會出事的流程。
 - 一件事做過兩次、兩次做法一樣，才收成 skill 或指令。只做過一次的先記在 README 的「之後可能加的」。
 - 同一條規則在 skill 裡寫到第二次，就改成程式：`lint` 的檢查、hook、或一個指令。規則的落點由強到弱：指令讓錯誤做不出來（`add` 管欄數）→ hook 擋下 → `lint` 指出 → skill 裡的一句話。
 - 一個 skill 只管一件事。變長就把查閱用的內容搬到同資料夾的另一個檔案，從 `SKILL.md` 用連結指過去。
@@ -42,7 +46,8 @@
 
 - 繁體中文、台灣用語、口語。像在跟同事交代事情。
 - `description` 是給模型判斷要不要用的：一句講做什麼，再列使用者實際會講的話。每一種情境寫一次。
-- 步驟寫成編號清單，最後寫「做完的樣子」：一句檢查得出來、而且要求做完整的條件（「每一項都對得到編號」，不是「整理完成」）。
+- 開頭先接上一輪：上次留下什麼查得到就先查（`archkit docs <代號>`、`archkit open`、會議資料夾的 README），已經有的東西接著改，不重做。
+- 步驟寫成編號清單，最後寫「做完的樣子」：這一輪收工的條件，一句檢查得出來。要求的是沒有東西掉在地上（「每一項都對得到編號，或列在還在等的清單」），不要求這一輪把整件事做完。
 - 寫要做的事。「不要 X」換成「做 Y」；真的需要禁止的才寫禁止。
 - 模型本來就會做的事不寫。每一句都要能改變它的行為。
 - 每個 skill 結尾有「回報」：告訴使用者什麼、先講什麼。
@@ -63,6 +68,8 @@
   | `lint` | `archkit lint` |
   | `status` | `status`、`open`、`next-id`、SessionStart 的 `brief` |
   | `write` | `add`、`set` |
+  | `trace` | 下游是誰：哪些檔案算下游、引用了哪些編號、每個編號還算不算數。只算不印 |
+  | `downstream` | `refs`、`add` 與 `set` 寫完之後印的「下游」、`lint` 的下游提醒 |
   | `documents`、`outbound`、`extract`、`playbooks`、`settings`（與 `settings_spec`）、`init` | 各自同名的指令（`settings` 是 `archkit config`） |
   | `ooxml`、`docx`、`pptx`、`xlsx`、`odf` | `extract` 讀各種格式。`ooxml` 是 Office 三種格式共用的：照檔案自己的關聯表找部件 |
   | `guard` | PreToolUse hook |
@@ -70,7 +77,7 @@
 
 - 新指令開新模組，在 `cli` 接上。模組之間只能單向相依；`schema`、`config`、`registers` 是底層，不依賴指令的模組。
 - 兩個 hook 的入口直接在 `scripts/archkit.py` 分派，只載入自己需要的模組。`guard` 只能用到 `config` 與 `schema`。
-- 檔案有長度上限（`tests/test_repo.py` 的 `SizeTest`）：Python 模組 300 行、`SKILL.md` 120 行。超過就拆，不調高上限。行數以 `ruff format` 排版之後為準。排版用 ruff 的預設值；`ruff.toml` 只多開 import 排序的檢查。
+- 檔案有長度上限（`tests/test_repo.py` 的 `SizeTest`）：Python 模組 300 行、`SKILL.md` 120 行。超過就拆，不調高上限。行數以 `ruff format` 排版之後為準。排版用 ruff 的預設值；檢查的規則寫死在 `ruff.toml`（基本規則加 import 排序），換 ruff 版本不會多出別的規則。
 - 登記表的檔名、欄名、狀態值都從 `archkit.json` 讀，不寫死在程式裡。
 - `archkit init` 寫進專案的只有 `STARTER_CONFIG`。新的設定欄位預設要能讓舊專案照常運作。
 - 新增設定欄位要同步改六個地方：`schema.py` 的 `DEFAULT_CONFIG`、`SCHEMA`、`EFFECTS`（修改影響，`archkit config --explain` 會印出來），加上 `docs/config.md`、`examples/archkit.example.json`，以及讀取它的 skill 或指令。成組設定若需支援只寫部分子欄位，記得加進 `MERGE_KEYS`。
@@ -98,7 +105,7 @@ claude plugin validate .
 
 `tests/test_repo.py` 會檢查：每個 skill 的 `name` 與資料夾同名、連結指到的檔案存在、playbook 的格式、README 列的 skill 與 playbook 跟實際的一致、檔案長度、模組的相依方向、只用標準函式庫、denylist。
 
-測試依範圍分檔（`test_lint`、`test_commands`、`test_write`、`test_documents`、`test_config`、`test_outbound`、`test_extract`、`test_extract_sheets`、`test_guard`），共用的小專案在 `tests/support.py`，extract 的測試檔怎麼組在 `tests/extract_support.py`。
+測試依範圍分檔（`test_lint`、`test_commands`、`test_write`、`test_trace`、`test_documents`、`test_config`、`test_outbound`、`test_extract`、`test_extract_sheets`、`test_guard`），共用的小專案在 `tests/support.py`，extract 的測試檔怎麼組在 `tests/extract_support.py`。
 
 ## 版本
 

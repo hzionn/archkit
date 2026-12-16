@@ -3,6 +3,7 @@
 import re
 import sys
 
+from .downstream import announce, snapshot
 from .registers import (
     load_registers,
     next_ids,
@@ -12,6 +13,7 @@ from .registers import (
     write_md_fields,
     write_tsv_raw,
 )
+from .trace import find
 
 
 def parse_assignments(pairs, header, id_col):
@@ -44,7 +46,9 @@ def validate_values(reg, values):
     status_col = reg.spec.get("status")
     if status_col and status_col in values and values[status_col]:
         val = values[status_col]
-        known = set(reg.spec.get("closed", [])) | set(reg.spec.get("unasked", []))
+        known = set()
+        for role in ("closed", "unasked", "assumed", "void"):
+            known |= set(reg.spec.get(role, []))
         if reg.spec.get("default_status"):
             known.add(reg.spec["default_status"])
         known |= {reg.val(r, "status") for r in reg.rows if reg.val(r, "status")}
@@ -54,6 +58,34 @@ def validate_values(reg, values):
                 f"提醒：{reg.key} 的 {status_col}「{val}」不在已知狀態（{'、'.join(sorted(known))}）裡，請確認沒有打錯字。",
                 file=sys.stderr,
             )
+
+
+def ensure_replaces_col(reg, pairs):
+    """既有專案的 TSV 還沒有「取代了誰」那一欄：第一次用到時補在最後，舊的列留空。"""
+    col = reg.spec.get("replaces")
+    if not col or reg.is_md or not any(p.startswith(col + "=") for p in pairs):
+        return
+    lines, nl, bom = read_tsv_raw(reg.path)
+    if col in lines[0].split("\t"):
+        return
+    lines = [line + "\t" + (col if i == 0 else "") for i, line in enumerate(lines)]
+    write_tsv_raw(reg.path, lines, nl, bom)
+    print(f"{reg.spec['path']} 多了一欄「{col}」：記這一項取代了誰", file=sys.stderr)
+
+
+def check_replaces(regs, reg, rid, values):
+    """取代的對象要是登記表裡真的有的編號，而且不是自己。"""
+    col = reg.spec.get("replaces")
+    if not col or not values.get(col):
+        return
+    ids = [i for other in regs.values() for i in other.ids_in(values[col])]
+    if not ids:
+        raise ValueError(f"{col}「{values[col]}」裡沒有編號，要寫被取代的那一項")
+    for oid in ids:
+        if oid == rid:
+            raise ValueError(f"{rid} 不能取代自己")
+        if not find(regs, oid)[1]:
+            raise ValueError(f"{col} 寫的 {oid} 不在登記表裡")
 
 
 def set_tsv_cells(reg, rid, values):
@@ -144,13 +176,16 @@ def sync_links(cfg, regs, reg, rid, col, old, new):
 
 def cmd_add(cfg, root, args):
     regs = load_registers(cfg, root)
+    before = snapshot(regs)
     try:
         reg = tsv_register(regs, args.register)
+        ensure_replaces_col(reg, args.pairs)
         lines, nl, bom = read_tsv_raw(reg.path)
         header = lines[0].split("\t")
         id_col = reg.spec.get("id_col", "id")
         values = parse_assignments(args.pairs, header, id_col)
         validate_values(reg, values)
+        check_replaces(regs, reg, "", values)
     except ValueError as e:
         print(str(e), file=sys.stderr)
         return 2
@@ -171,11 +206,13 @@ def cmd_add(cfg, root, args):
     for col, val in values.items():
         if val:
             sync_links(cfg, regs, reg, ids[0], col, "", val)
+    announce(cfg, root, before)
     return 0
 
 
 def cmd_set(cfg, root, args):
     regs = load_registers(cfg, root)
+    before = snapshot(regs)
     key = next(
         (k for k, r in regs.items() if re.fullmatch(r.spec["id"], args.id)), None
     )
@@ -189,12 +226,21 @@ def cmd_set(cfg, root, args):
             values = parse_assignments(args.pairs, None, None)
         else:
             reg = tsv_register(regs, key)
+            ensure_replaces_col(reg, args.pairs)
             header = read_tsv_raw(reg.path)[0][0].split("\t")
             values = parse_assignments(args.pairs, header, reg.spec.get("id_col", "id"))
         if not values:
             raise ValueError("沒有給要改的欄位")
         validate_values(reg, values)
-        old = (write_md_fields if reg.is_md else set_tsv_cells)(reg, args.id, values)
+        check_replaces(regs, reg, args.id, values)
+        if reg.is_md:  # 「取代」那一行舊的小節通常沒有，沒有就補上；其他欄位要本來就有
+            rep = {k: v for k, v in values.items() if k == reg.spec.get("replaces")}
+            rest = {k: v for k, v in values.items() if k not in rep}
+            old = write_md_fields(reg, args.id, rest) if rest else {}
+            if rep:
+                old.update(write_md_fields(reg, args.id, rep, create=True))
+        else:
+            old = set_tsv_cells(reg, args.id, values)
     except ValueError as e:
         print(str(e), file=sys.stderr)
         return 2
@@ -202,4 +248,5 @@ def cmd_set(cfg, root, args):
         print(f"{args.id} {k}：{old[k] or '（空）'} → {v or '（空）'}")
     for k, v in values.items():
         sync_links(cfg, regs, reg, args.id, k, old[k], v)
+    announce(cfg, root, before)
     return 0
